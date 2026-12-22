@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import http from "node:http";
+import { dietNotice } from "./diet.js";
 import type { Provider } from "./providers/index.js";
 import {
   currentProvider,
@@ -88,8 +89,9 @@ export function createApp(options: AppOptions = {}): http.Server {
           isCancelled: () => res.destroyed,
           ...retry,
         },
+        onAskAgain: (problems) => log(`Asking again: ${problems.join(" ")}`),
       });
-      sendJson(res, 200, { recipes, demo: provider.name === "demo" });
+      sendJson(res, 200, { recipes, demo: provider.name === "demo", dietNotice: dietNotice(request.constraints.dietary) });
       return;
     }
 

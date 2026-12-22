@@ -1,6 +1,7 @@
 const form = document.getElementById("form");
 const statusEl = document.getElementById("status");
 const results = document.getElementById("results");
+const dietNotice = document.getElementById("diet-notice");
 const button = document.getElementById("submit");
 
 // Recipes come from a model, so they are only ever added as text, never as HTML.
@@ -11,6 +12,18 @@ function el(tag, className, text) {
   return e;
 }
 
+function mark(ingredient) {
+  if (ingredient.doubtful) return ingredient.inFridge ? ", check that you have it" : ", missing, but on your list";
+  return ingredient.inFridge ? "" : ", missing";
+}
+
+function renderNotes(notes) {
+  const list = el("ul", "notes");
+  list.setAttribute("aria-label", "Does not match your request");
+  for (const note of notes) list.append(el("li", "", note.text));
+  return list;
+}
+
 function render(recipes) {
   results.replaceChildren();
   for (const r of recipes) {
@@ -18,13 +31,14 @@ function render(recipes) {
     const missing = r.ingredients.filter((i) => !i.inFridge).length;
     const ingredients = el("ul", "ing");
     for (const i of r.ingredients) {
-      ingredients.append(el("li", i.inFridge ? "" : "missing", `${i.name} (${i.quantity})${i.inFridge ? "" : ", missing"}`));
+      ingredients.append(el("li", i.inFridge ? "" : "missing", `${i.name} (${i.quantity})${mark(i)}`));
     }
     const steps = el("ol");
     for (const s of r.steps) steps.append(el("li", "", s));
     card.append(
       el("h2", "", r.title),
       el("p", "meta", `About ${r.estimatedCookTimeMinutes} min, serves ${r.servings}, ${missing || "no"} missing ${missing === 1 ? "ingredient" : "ingredients"}`),
+      ...(r.notes.length > 0 ? [renderNotes(r.notes)] : []),
       el("h3", "", "Ingredients"),
       ingredients,
       el("h3", "", "Steps"),
@@ -59,10 +73,13 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   button.disabled = true;
   results.replaceChildren();
+  dietNotice.hidden = true;
   setStatus("Looking for recipes. This can take a minute.");
   try {
-    const { recipes, demo } = await requestRecipes();
+    const { recipes, demo, dietNotice: notice } = await requestRecipes();
     render(recipes);
+    dietNotice.textContent = notice ?? "";
+    dietNotice.hidden = !notice;
     const count = `${recipes.length} ${demo ? "sample " : ""}${recipes.length === 1 ? "recipe" : "recipes"}`;
     setStatus(demo ? `${count}. Not made for your diet or allergies.` : `${count}.`);
   } catch (err) {

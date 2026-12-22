@@ -1,3 +1,4 @@
+import { isListed } from "../ingredients.js";
 import type { GenerateRequest, Provider } from "./types.js";
 
 /** Shown wherever demo recipes are shown. */
@@ -62,24 +63,6 @@ const SAMPLES = [
     ],
   },
 ] as const;
-
-/** Lower-case words without plural endings: "Tomatoes" -> ["tomato"]. */
-function words(text: string): string[] {
-  return text
-    .toLowerCase()
-    .split(/[^\p{L}]+/u)
-    .filter(Boolean)
-    .map((word) => word.replace(/oes$/, "o").replace(/([^s])s$/, "$1"));
-}
-
-/** "rice" matches "cooked rice" and "cheddar cheese" matches "cheese". */
-function isListed(name: string, listed: string[]): boolean {
-  const wanted = words(name);
-  return listed.some((item) => {
-    const have = words(item);
-    return have.length > 0 && (have.every((w) => wanted.includes(w)) || wanted.every((w) => have.includes(w)));
-  });
-}
 
 /** Sample recipes instead of an AI. Only used when asked for; the answer is validated like any other. */
 export function createDemoProvider(): Provider {

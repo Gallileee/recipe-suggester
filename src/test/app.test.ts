@@ -3,6 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { createApp, type AppOptions } from "../app.js";
+import { dietNotice } from "../diet.js";
 import { createDemoProvider } from "../providers/demo.js";
 import { ProviderError, type Provider } from "../providers/types.js";
 import { RecipeError } from "../recipes.js";
@@ -48,7 +49,11 @@ test("POST /api/recipes passes the input to the provider and returns its recipes
   const app = await startApp(t);
   const res = await app.post({ ingredients: "eggs, rice", dietary: "vegetarian", cuisine: "", maxCookTimeMinutes: "30", servings: "" });
   assert.equal(res.status, 200);
-  assert.deepEqual(res.json, { recipes: [sampleRecipe], demo: false });
+  assert.deepEqual(res.json, {
+    recipes: [{ ...sampleRecipe, notes: [] }],
+    demo: false,
+    dietNotice: dietNotice("vegetarian"),
+  });
   assert.deepEqual(app.prompts, [
     "Ingredients I have: eggs, rice\nDietary restrictions: vegetarian\nMaximum total cook time: 30 minutes\nServings: 2",
   ]);

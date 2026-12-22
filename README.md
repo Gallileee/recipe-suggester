@@ -7,7 +7,7 @@ estimated cook time.
 
 It works with three AI providers: **Anthropic Claude**, **OpenAI** and **Google Gemini**. The app uses
 whichever API key you put in `.env`. Every provider is asked for JSON that follows the same schema, and
-the response is validated before it is shown. There is a CLI and a minimal web UI.
+the response is validated and compared with your request before it is shown. There is a CLI and a minimal web UI.
 
 ## Try it without an API key
 
@@ -30,6 +30,8 @@ ignored. The page, the CLI and every recipe title say so. Demo mode only runs wh
 
 - **Input:** ingredient list + any subset of `--diet`, `--cuisine`, `--max-time`, `--servings`.
 - **Output per recipe:** title, ingredients (`[x]` have it / `[ ]` missing), numbered steps, estimated cook time.
+- **Checked answers:** cook time, servings, diet and the "in your fridge" marks are compared with your request. See
+  [How answers are checked](#how-answers-are-checked).
 - **Error handling:** input validation, friendly messages for a missing/invalid API key, refusals and cut-off responses.
 - **Multiple providers:** Claude, OpenAI or Gemini, picked automatically from the key you set. See [Choosing the AI provider](#choosing-the-ai-provider).
 - **Retries:** transient API failures (429 rate limit, 5xx / 529 overloaded, timeouts, network errors and
@@ -128,12 +130,37 @@ The page calls `POST /api/recipes` with JSON like
 
 ```bash
 npm test
+npm run test:e2e      # the page in a real browser; needs Node 20+
 ```
 
 The tests cover input validation, prompt building, retries and backoff, schema validation of answers, provider
 selection, how each provider's errors are mapped, the web server's endpoints (including the attacks below) and the
-CLI. Providers are fakes, so no API key or network is needed. CI runs the typecheck, build and tests on Node 18,
-22 and 24.
+CLI. Providers are fakes, so no API key or network is needed, and the browser tests fail if the page contacts any
+other address. They use Microsoft Edge on your computer and Chromium in CI. CI runs the typecheck, build and tests on
+Node 18, 22 and 24, and the browser tests on Node 22.
+
+## How answers are checked
+
+A model can claim to follow the rules and still not do it, so [src/check.ts](src/check.ts) compares every recipe with
+the request.
+
+| Check | What happens |
+| --- | --- |
+| Cook time over your limit, or below 1 minute | ask again, then a note |
+| Other number of servings than asked (2 if you did not say) | ask again, then a note |
+| Obvious diet conflict, e.g. butter in a vegan recipe | ask again, then a note |
+| Marked as in your fridge, but not on your list, or the reverse | a note, and the ingredient is marked "check" |
+
+"Ask again" means one more call with the reasons, never a loop. The better of the two answers is shown, and what is
+still wrong in it carries a note. If the second call fails, you get the first answer with its notes. Fridge marks alone
+do not trigger it: names are compared word by word, which cannot see synonyms ("scallions" and "spring onions") or
+other languages, so a mismatch is a doubt and not worth paying for.
+
+**Diets and allergies: the check is not a guarantee and does not replace reading labels.** It compares English
+ingredient names with a short list ([src/diet.ts](src/diet.ts)) for vegan, vegetarian, pescatarian, gluten, lactose,
+dairy, nuts, eggs, fish, shellfish, pork, halal and kosher. It does not look at the steps, traces, or what a product is
+made of, and for any other diet it says that nothing was checked. The cook time is the model's own estimate; only the
+number is compared with your limit.
 
 ## Web server security
 
@@ -141,8 +168,8 @@ The web server takes input from anyone who can reach it and spends the owner's A
 
 - listens on this computer only, unless `HOST` says otherwise, and on loopback also checks the `Host` header (DNS rebinding);
 - accepts only `application/json`, so other websites cannot post to it from your browser;
-- allows 10 recipe requests per minute in total. One request makes at most 4 provider calls (3 retries), and
-  retries stop when the visitor leaves;
+- allows 10 recipe requests per minute in total. One request makes at most 5 provider calls (3 retries and
+  asking again once), and they stop when the visitor leaves;
 - refuses bodies over 10 kB and input over the limits above, and caps the length of every answer;
 - shows recipes as text under a Content-Security-Policy that blocks inline script;
 - keeps keys and provider error details in the server process and its log.
@@ -154,7 +181,7 @@ Limits you should know about:
   a recipe can be influenced.
 - There is no login, and the request limit is kept in memory and shared by everyone. Before opening the server to
   a network, put authentication in front of it and set a spending limit at the provider.
-- The model is asked to respect diets and allergies, but the app does not check that it did.
+- Diets are only checked for obvious conflicts, see [How answers are checked](#how-answers-are-checked).
 
 ## Example run
 
@@ -247,6 +274,9 @@ Transient error (gemini API error 503: This model is currently experiencing high
 
 ```
 src/recipes.ts           core logic: validation, prompt, schema, retry, formatting
+src/check.ts             compares each recipe with the request
+src/diet.ts              short list of obvious diet conflicts
+src/ingredients.ts       comparing ingredient names
 src/providers/index.ts   provider selection from env (PROVIDER / which key is set)
 src/providers/anthropic.ts  Claude via the Anthropic SDK
 src/providers/openai.ts  OpenAI Responses API
@@ -258,4 +288,5 @@ src/app.ts       HTTP endpoints, request checks and rate limit
 src/server.ts    starts the web server from the environment
 public/          web UI (HTML, CSS and JavaScript, no build step)
 src/test/        unit tests (node:test)
+src/test/e2e/    browser tests (Playwright)
 ```

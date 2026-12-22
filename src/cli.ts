@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import "dotenv/config";
 import { parseArgs } from "node:util";
+import { dietNotice } from "./diet.js";
 import { DEMO_NOTICE } from "./providers/demo.js";
 import { currentProvider, formatRecipe, RecipeError, splitIngredients, suggestRecipes, type RecipeRequest } from "./recipes.js";
 
@@ -11,6 +12,7 @@ Ingredients can be given as separate words or as one comma-separated string:
 
 Options (all optional):
   -d, --diet <text>        Dietary restriction, e.g. vegetarian, vegan, gluten-free
+                           (obvious conflicts give a warning; always read labels)
   -c, --cuisine <text>     Preferred cuisine, e.g. italian, mexican
   -t, --max-time <min>     Maximum total cook time in minutes
   -s, --servings <n>       Number of servings (default 2)
@@ -67,14 +69,17 @@ async function main(): Promise<void> {
       onRetry: (attempt, delayMs, err) =>
         console.error(`Transient error (${(err as Error).message}); retry ${attempt} in ${(delayMs / 1000).toFixed(1)} s...`),
     },
+    onAskAgain: (problems) => console.error(`The answer broke some rules, asking once more:\n  ${problems.join("\n  ")}`),
   });
 
   if (values.json) {
     console.log(JSON.stringify(recipes, null, 2));
   } else {
     console.log("\n" + recipes.map(formatRecipe).join("\n\n" + "-".repeat(60) + "\n\n"));
-    console.log("\n[x] = you have it   [ ] = missing, need to buy");
+    console.log("\n[x] = you have it   [ ] = missing, need to buy   ! = does not match your request");
   }
+  const notice = dietNotice(request.constraints.dietary?.trim());
+  if (notice) console.error(`\nAbout your diet: ${notice}`);
 }
 
 main().catch((err) => {

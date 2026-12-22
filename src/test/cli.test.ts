@@ -28,6 +28,14 @@ test("--demo --json keeps stdout valid JSON and the titles labelled", () => {
   assert.ok(recipes.every((r) => r.title.startsWith("Sample: ")));
 });
 
+test("--demo shows where a sample does not fit the request, and what the diet check is worth", () => {
+  const { status, stdout, stderr } = run("cli.js", ["--demo", "-t", "20", "-d", "vegan", "eggs"]);
+  assert.equal(status, 0);
+  assert.match(stdout, /! Takes about 30 min, over your limit of 20 min\./);
+  assert.match(stdout, /! "butter" does not look vegan\./);
+  assert.match(stderr, /does not replace reading labels/);
+});
+
 test("without a key and without --demo the CLI fails and says what to do", () => {
   const { status, stdout, stderr } = run("cli.js", ["eggs"]);
   assert.equal(status, 1);
