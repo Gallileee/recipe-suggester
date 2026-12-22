@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { checkRecipe, type CheckedRecipe } from "./check.js";
+import { checkRecipe, pickBest, type CheckedRecipe } from "./check.js";
 import { createProvider, ProviderConfigError, ProviderError, type Provider } from "./providers/index.js";
 import type { JsonSchema } from "./providers/types.js";
 import { orAborted, TimeLimitError, withRetry, withTimeLimit, type RetryOptions } from "./retry.js";
@@ -193,29 +193,26 @@ export async function suggestRecipes(req: RecipeRequest, opts: SuggestOptions = 
       // Output that doesn't match the schema is usually a one-off; retry it.
       throw new ProviderError(`${provider.name}: response did not match the recipe format`, true);
     }
-    const checked = parsed.data.recipes.slice(0, 3).map((recipe) => checkRecipe(recipe, req));
-    return {
-      recipes: checked.map(({ recipe }) => recipe),
-      problems: checked.flatMap(({ reasons }, i) => reasons.map((reason) => `Recipe ${i + 1} ${reason}.`)),
-      good: checked.filter(({ reasons }) => reasons.length === 0).length,
-    };
+    return parsed.data.recipes.slice(0, 3).map((recipe) => checkRecipe(recipe, req));
   }
 
   try {
     return await withTimeLimit(totalMs, opts.signal, async (signal) => {
       const deadline = performance.now() + totalMs;
       const first = await withRetry(() => ask(signal), { ...retry, signal, deadline });
+      const firstRecipes = first.map(({ recipe }) => recipe);
+      const problems = first.flatMap(({ reasons }, i) => reasons.map((reason) => `Recipe ${i + 1} ${reason}.`));
       // Demo recipes never change, and an answer that is likely to be cut off by the time limit is not worth paying for.
       const tooLate = deadline - performance.now() < totalMs / 4;
-      if (first.problems.length === 0 || provider.name === "demo" || tooLate) return first.recipes;
-      opts.onAskAgain?.(first.problems);
+      if (problems.length === 0 || provider.name === "demo" || tooLate) return firstRecipes;
+      opts.onAskAgain?.(problems);
       try {
         // A single call, so a stubborn model costs at most one more.
-        const second = await orAborted(() => ask(signal, first.problems), signal);
-        return second.good >= first.good ? second.recipes : first.recipes;
+        const second = await orAborted(() => ask(signal, problems), signal);
+        return pickBest(first, second).map(({ recipe }) => recipe);
       } catch (err) {
         // Recipes with notes are better than an error.
-        if (err instanceof ProviderError || err instanceof TimeLimitError) return first.recipes;
+        if (err instanceof ProviderError || err instanceof TimeLimitError) return firstRecipes;
         throw err;
       }
     });

@@ -22,6 +22,8 @@ export interface CheckResult {
   recipe: CheckedRecipe;
   /** Broken rules worth asking again for, in words for the model. Never contains text from an answer or the user. */
   reasons: string[];
+  /** 2 = has a food the diet forbids, 1 = may have one, 0 = none was found. */
+  dietRisk: 0 | 1 | 2;
 }
 
 const quoted = (names: string[]) => names.map((name) => `"${name}"`).join(", ");
@@ -47,8 +49,14 @@ export function checkRecipe(recipe: Recipe, { ingredients: listed, constraints }
     reasons.push(`is for ${recipe.servings} servings, not ${servings}`);
   }
 
-  for (const { ingredient, food, label } of findDietConflicts(constraints.dietary ?? "", recipe.ingredients.map((i) => i.name))) {
-    notes.push({ kind: "diet", text: `"${ingredient}" does not look ${label}.` });
+  let dietRisk: CheckResult["dietRisk"] = 0;
+  for (const { ingredient, food, label, sure } of findDietConflicts(constraints.dietary ?? "", recipe.ingredients.map((i) => i.name))) {
+    notes.push({ kind: "diet", text: `"${ingredient}" ${sure ? "does not look" : "may not be"} ${label}.` });
+    if (!sure) {
+      dietRisk ||= 1; // a doubt is worth a note, not another paid call
+      continue;
+    }
+    dietRisk = 2;
     const reason = `contains ${food}, which is not ${label}`;
     if (!reasons.includes(reason)) reasons.push(reason);
   }
@@ -68,5 +76,21 @@ export function checkRecipe(recipe: Recipe, { ingredients: listed, constraints }
     notes.push({ kind: "fridge", text: `Marked as missing, but on your list: ${quoted(overlooked)}. You may need more than you have.` });
   }
 
-  return { recipe: { ...recipe, ingredients, notes }, reasons };
+  return { recipe: { ...recipe, ingredients, notes }, reasons, dietRisk };
+}
+
+const titleKey = ({ recipe }: CheckResult) => recipe.title.trim().toLowerCase();
+
+/**
+ * The best recipes of two answers, as many as the longer one had. The diet decides first: a recipe without a conflict
+ * is never replaced by one that has one, however well that fits otherwise.
+ */
+export function pickBest(first: CheckResult[], second: CheckResult[]): CheckResult[] {
+  const worse = (a: CheckResult, b: CheckResult) => a.dietRisk - b.dietRisk || a.reasons.length - b.reasons.length;
+  const byTitle = new Map<string, CheckResult>();
+  for (const result of [...first, ...second]) {
+    const same = byTitle.get(titleKey(result));
+    if (!same || worse(result, same) <= 0) byTitle.set(titleKey(result), result);
+  }
+  return [...byTitle.values()].sort(worse).slice(0, Math.max(first.length, second.length));
 }
