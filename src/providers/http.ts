@@ -13,6 +13,7 @@ export async function postJson(
   body: unknown,
 ): Promise<any> {
   let res: Response;
+  let text: string;
   try {
     res = await fetch(url, {
       method: "POST",
@@ -20,12 +21,12 @@ export async function postJson(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    text = await res.text(); // the connection can also drop while the body is being read
   } catch (err) {
     // Network failure or timeout - always worth retrying.
     throw new ProviderError(`${providerName}: network error (${(err as Error).message})`, true);
   }
 
-  const text = await res.text();
   if (!res.ok) {
     throw new ProviderError(`${providerName} API error ${res.status}: ${extractErrorMessage(text)}`, isTransientStatus(res.status), res.status);
   }

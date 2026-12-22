@@ -1,5 +1,5 @@
 import { parseModelJson, postJson } from "./http.js";
-import { ProviderError, type GenerateRequest, type Provider } from "./types.js";
+import { MAX_OUTPUT_TOKENS, ProviderError, type GenerateRequest, type Provider } from "./types.js";
 
 export const OPENAI_DEFAULT_MODEL = "gpt-6-luna";
 
@@ -19,6 +19,7 @@ export function createOpenAIProvider(apiKey: string): Provider {
           model,
           instructions: req.system,
           input: req.prompt,
+          max_output_tokens: MAX_OUTPUT_TOKENS,
           text: { format: { type: "json_schema", name: "recipes", strict: true, schema: req.jsonSchema } },
         },
       );

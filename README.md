@@ -9,6 +9,23 @@ It works with three AI providers: **Anthropic Claude**, **OpenAI** and **Google 
 whichever API key you put in `.env`. Every provider is asked for JSON that follows the same schema, and
 the response is validated before it is shown. There is a CLI and a minimal web UI.
 
+## Try it without an API key
+
+```bash
+git clone https://github.com/Gallileee/recipe-suggester.git
+cd recipe-suggester
+npm install
+npm run demo                                # web UI at http://localhost:3000
+npm start -- --demo "eggs, rice, garlic"    # or the CLI
+```
+
+![Web UI in demo mode, with sample recipes](docs/screenshots/demo-1440.png)
+
+Demo mode returns three built-in sample recipes through the same validation as real answers. They are not
+AI answers: your ingredients only decide what is marked as missing, and diet, cuisine, time and servings are
+ignored. The page, the CLI and every recipe title say so. Demo mode only runs when you ask for it (`--demo` or
+`PROVIDER=demo`); a missing or rejected key is always an error.
+
 ## Features
 
 - **Input:** ingredient list + any subset of `--diet`, `--cuisine`, `--max-time`, `--servings`.
@@ -19,7 +36,8 @@ the response is validated before it is shown. There is a CLI and a minimal web U
   responses that don't match the schema) are retried up to 3 times with exponential backoff + jitter
   (see `withRetry` in [src/recipes.ts](src/recipes.ts)). Non-transient errors (e.g. 400, 401) fail immediately.
 - **Secrets:** API keys are read from environment variables (or a git-ignored `.env` file) and are never committed.
-- **Web UI (bonus):** `npm run web` → http://localhost:3000
+- **Web UI (bonus):** `npm run web` → http://localhost:3000, on your computer only. See [Web server security](#web-server-security).
+- **Demo mode:** sample recipes without a key, for trying the app.
 
 ## Setup
 
@@ -32,7 +50,7 @@ Requirements: Node.js 18.12+ (22 LTS recommended) and an API key from **one** of
 | Gemini    | https://aistudio.google.com/apikey                    | has a free tier            |
 
 ```bash
-git clone https://github.com/<your-username>/recipe-suggester.git
+git clone https://github.com/Gallileee/recipe-suggester.git
 cd recipe-suggester
 npm install
 cp .env.example .env      # Windows PowerShell: copy .env.example .env
@@ -47,11 +65,13 @@ npm run build
 | `ANTHROPIC_API_KEY` | one of the keys | –                  | Anthropic (Claude) API key.                              |
 | `OPENAI_API_KEY`    | one of the keys | –                  | OpenAI API key.                                          |
 | `GEMINI_API_KEY`    | one of the keys | –                  | Google Gemini API key.                                   |
-| `PROVIDER`          | no              | auto               | Force a provider: `anthropic`, `openai` or `gemini`.     |
+| `PROVIDER`          | no              | auto               | Force a provider: `anthropic`, `openai`, `gemini` or `demo`. |
 | `ANTHROPIC_MODEL`   | no              | `claude-opus-5-5`  | Claude model.                                            |
 | `OPENAI_MODEL`      | no              | `gpt-6-luna`       | OpenAI model.                                            |
 | `GEMINI_MODEL`      | no              | `gemini-3.6-flash` | Gemini model (newer `gemini-3.8-flash` also works, but was often overloaded). |
 | `PORT`              | no              | `3000`             | Port for the web UI (`npm run web`).                     |
+| `HOST`              | no              | `127.0.0.1`        | Address the web server listens on. Anything but loopback lets others spend your quota. |
+| `MAX_REQUESTS_PER_MINUTE` | no        | `10`               | Recipe requests the web server accepts per minute, all visitors together. |
 
 Variables can be set in the shell or in a `.env` file in the project root (loaded with `dotenv`).
 `.env` is listed in `.gitignore`.
@@ -87,10 +107,12 @@ npm start -- [options] <ingredients...>
 | `-c, --cuisine <text>` | Preferred cuisine, e.g. `italian`                   |
 | `-t, --max-time <min>` | Maximum total cook time in minutes                  |
 | `-s, --servings <n>`   | Number of servings (default 2)                      |
+| `--demo`               | Show sample recipes, no AI and no key               |
 | `--json`               | Print raw JSON instead of formatted text            |
 | `-h, --help`           | Show help                                           |
 
 Ingredients can be separate arguments or one comma-separated string.
+Limits: 50 ingredients, 80 characters per text value, 50 servings, 1440 minutes.
 
 ### Web UI
 
@@ -108,8 +130,31 @@ The page calls `POST /api/recipes` with JSON like
 npm test
 ```
 
-Unit tests cover input validation, prompt building, the retry logic, schema validation and provider selection
-(using a fake provider, so no API key or network is needed).
+The tests cover input validation, prompt building, retries and backoff, schema validation of answers, provider
+selection, how each provider's errors are mapped, the web server's endpoints (including the attacks below) and the
+CLI. Providers are fakes, so no API key or network is needed. CI runs the typecheck, build and tests on Node 18,
+22 and 24.
+
+## Web server security
+
+The web server takes input from anyone who can reach it and spends the owner's API money, so it:
+
+- listens on this computer only, unless `HOST` says otherwise, and on loopback also checks the `Host` header (DNS rebinding);
+- accepts only `application/json`, so other websites cannot post to it from your browser;
+- allows 10 recipe requests per minute in total. One request makes at most 4 provider calls (3 retries), and
+  retries stop when the visitor leaves;
+- refuses bodies over 10 kB and input over the limits above, and caps the length of every answer;
+- shows recipes as text under a Content-Security-Policy that blocks inline script;
+- keeps keys and provider error details in the server process and its log.
+
+Limits you should know about:
+
+- **Prompt injection is contained, not prevented.** An ingredient can still carry instructions to the model. Input
+  is short and kept on its own lines, and an answer that is not a list of recipes is rejected, but the text inside
+  a recipe can be influenced.
+- There is no login, and the request limit is kept in memory and shared by everyone. Before opening the server to
+  a network, put authentication in front of it and set a spending limit at the provider.
+- The model is asked to respect diets and allergies, but the app does not check that it did.
 
 ## Example run
 
@@ -207,8 +252,10 @@ src/providers/anthropic.ts  Claude via the Anthropic SDK
 src/providers/openai.ts  OpenAI Responses API
 src/providers/gemini.ts  Google Gemini API
 src/providers/http.ts    shared fetch helper with error mapping
+src/providers/demo.ts    sample recipes for demo mode
 src/cli.ts       command-line interface
-src/server.ts    minimal HTTP server for the web UI
-public/index.html  web UI
+src/app.ts       HTTP endpoints, request checks and rate limit
+src/server.ts    starts the web server from the environment
+public/          web UI (HTML, CSS and JavaScript, no build step)
 src/test/        unit tests (node:test)
 ```

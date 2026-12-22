@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { ZodType } from "zod";
-import { isTransientStatus, ProviderError, type GenerateRequest, type Provider } from "./types.js";
+import { isTransientStatus, MAX_OUTPUT_TOKENS, ProviderError, type GenerateRequest, type Provider } from "./types.js";
 
 export const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5";
 
@@ -19,7 +19,7 @@ export function createAnthropicProvider(schema: ZodType, client?: Anthropic): Pr
       try {
         response = await api.beta.messages.parse({
           model,
-          max_tokens: 16000,
+          max_tokens: MAX_OUTPUT_TOKENS,
           // Claude Opus 5.5 always thinks; "low" effort is plenty for recipe ideas and keeps it fast.
           output_config: { effort: "low", format: zodOutputFormat(schema) },
           // If a safety classifier declines, let the API retry on a suitable fallback model.

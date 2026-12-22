@@ -6,7 +6,12 @@ export interface GenerateRequest {
   prompt: string;
   /** JSON Schema the response must follow (used by OpenAI and Gemini). */
   jsonSchema: JsonSchema;
+  /** The ingredients again, as a list: demo mode has no model to read them from the prompt. */
+  ingredients: string[];
 }
+
+/** Upper bound on what one answer can cost, whatever the input asks for. */
+export const MAX_OUTPUT_TOKENS = 16_000;
 
 /** One AI vendor. `generate` returns the parsed JSON object produced by the model. */
 export interface Provider {

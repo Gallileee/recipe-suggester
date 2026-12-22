@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import "dotenv/config";
 import { parseArgs } from "node:util";
-import { currentProvider, formatRecipe, RecipeError, suggestRecipes, type RecipeRequest } from "./recipes.js";
+import { DEMO_NOTICE } from "./providers/demo.js";
+import { currentProvider, formatRecipe, RecipeError, splitIngredients, suggestRecipes, type RecipeRequest } from "./recipes.js";
 
 const HELP = `Usage: npm start -- [options] <ingredient> [ingredient ...]
 
@@ -13,11 +14,12 @@ Options (all optional):
   -c, --cuisine <text>     Preferred cuisine, e.g. italian, mexican
   -t, --max-time <min>     Maximum total cook time in minutes
   -s, --servings <n>       Number of servings (default 2)
+      --demo               Show built-in sample recipes: no AI, no API key
       --json               Print raw JSON instead of formatted text
   -h, --help               Show this help
 
 AI provider: chosen from the API key in .env (ANTHROPIC_API_KEY, OPENAI_API_KEY
-or GEMINI_API_KEY, in that order), or forced with PROVIDER=anthropic|openai|gemini.`;
+or GEMINI_API_KEY, in that order), or forced with PROVIDER=anthropic|openai|gemini|demo.`;
 
 function parseNumber(value: string | undefined, name: string): number | undefined {
   if (value === undefined) return undefined;
@@ -34,6 +36,7 @@ async function main(): Promise<void> {
       cuisine: { type: "string", short: "c" },
       "max-time": { type: "string", short: "t" },
       servings: { type: "string", short: "s" },
+      demo: { type: "boolean" },
       json: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -46,7 +49,7 @@ async function main(): Promise<void> {
   }
 
   const request: RecipeRequest = {
-    ingredients: positionals.flatMap((p) => p.split(",")),
+    ingredients: positionals.flatMap(splitIngredients),
     constraints: {
       dietary: values.diet,
       cuisine: values.cuisine,
@@ -55,8 +58,9 @@ async function main(): Promise<void> {
     },
   };
 
+  if (values.demo) process.env.PROVIDER = "demo";
   const provider = currentProvider();
-  console.error(`Asking ${provider.name} (${provider.model}) for recipe ideas...`);
+  console.error(provider.name === "demo" ? `DEMO MODE: ${DEMO_NOTICE}` : `Asking ${provider.name} (${provider.model}) for recipe ideas...`);
   const recipes = await suggestRecipes(request, {
     provider,
     retry: {
@@ -74,7 +78,9 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  if (err instanceof RecipeError || (err as NodeJS.ErrnoException).code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
+  if (err instanceof RecipeError) {
+    console.error(`Error: ${err.message}${err.detail ? `\n${err.detail}` : ""}`);
+  } else if (String((err as NodeJS.ErrnoException).code).startsWith("ERR_PARSE_ARGS")) {
     console.error(`Error: ${(err as Error).message}`);
   } else {
     console.error("Unexpected error:", err);
