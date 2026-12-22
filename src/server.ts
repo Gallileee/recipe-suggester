@@ -1,72 +1,43 @@
 import "dotenv/config";
-import { readFile } from "node:fs/promises";
-import http from "node:http";
-import { RecipeError, suggestRecipes, type RecipeRequest } from "./recipes.js";
+import { parseArgs } from "node:util";
+import { createApp, isLoopbackHost } from "./app.js";
+import { DEMO_NOTICE } from "./providers/demo.js";
 
-const PORT = Number(process.env.PORT ?? 3000);
-const INDEX_HTML = new URL("../public/index.html", import.meta.url);
-
-function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(body));
-}
-
-async function readBody(req: http.IncomingMessage): Promise<string> {
-  let data = "";
-  for await (const chunk of req) {
-    data += chunk;
-    if (data.length > 10_000) throw new RecipeError("Request body is too large.");
+function readSetting(name: string, fallback: number, min: number, max: number): number {
+  const value = Number(process.env[name] || fallback);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be a whole number from ${min} to ${max}, got "${process.env[name]}".`);
   }
-  return data;
+  return value;
 }
 
-function optionalNumber(value: unknown): number | undefined {
-  return value === undefined || value === null || value === "" ? undefined : Number(value);
+function start(): void {
+  const { values } = parseArgs({ options: { demo: { type: "boolean" } } });
+  if (values.demo) process.env.PROVIDER = "demo";
+
+  const port = readSetting("PORT", 3000, 0, 65_535);
+  // Reachable from this computer only, unless the owner decides otherwise.
+  const host = process.env.HOST || "127.0.0.1";
+  const loopbackOnly = isLoopbackHost(host);
+
+  const server = createApp({
+    loopbackOnly,
+    maxRequestsPerMinute: readSetting("MAX_REQUESTS_PER_MINUTE", 10, 1, 10_000),
+  });
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    console.error(err.code === "EADDRINUSE" ? `Error: port ${port} is already in use. Set PORT to another one.` : err);
+    process.exitCode = 1;
+  });
+  server.listen(port, host, () => {
+    console.log(`Recipe suggester running at http://${loopbackOnly ? "localhost" : host}:${port}`);
+    if (process.env.PROVIDER?.trim().toLowerCase() === "demo") console.log(`DEMO MODE: ${DEMO_NOTICE}`);
+    if (!loopbackOnly) console.warn("Warning: others can reach this server and spend your API quota.");
+  });
 }
 
-const server = http.createServer(async (req, res) => {
-  try {
-    if (req.method === "GET" && req.url === "/") {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(await readFile(INDEX_HTML));
-      return;
-    }
-
-    if (req.method === "POST" && req.url === "/api/recipes") {
-      let body: Record<string, unknown>;
-      try {
-        body = JSON.parse(await readBody(req));
-      } catch (err) {
-        throw err instanceof RecipeError ? err : new RecipeError("Request body must be valid JSON.");
-      }
-      const request: RecipeRequest = {
-        ingredients: String(body.ingredients ?? "").split(","),
-        constraints: {
-          dietary: (body.dietary as string) || undefined,
-          cuisine: (body.cuisine as string) || undefined,
-          maxCookTimeMinutes: optionalNumber(body.maxCookTimeMinutes),
-          servings: optionalNumber(body.servings),
-        },
-      };
-      const recipes = await suggestRecipes(request, {
-        retry: {
-          onRetry: (attempt, delayMs, err) =>
-            console.warn(`Transient API error (${(err as Error).message}), retry ${attempt} in ${delayMs} ms`),
-        },
-      });
-      sendJson(res, 200, { recipes });
-      return;
-    }
-
-    sendJson(res, 404, { error: "Not found" });
-  } catch (err) {
-    if (err instanceof RecipeError) {
-      sendJson(res, 400, { error: err.message });
-    } else {
-      console.error(err);
-      sendJson(res, 500, { error: "Something went wrong on the server." });
-    }
-  }
-});
-
-server.listen(PORT, () => console.log(`Recipe suggester running at http://localhost:${PORT}`));
+try {
+  start();
+} catch (err) {
+  console.error(`Error: ${(err as Error).message}`);
+  process.exitCode = 1;
+}

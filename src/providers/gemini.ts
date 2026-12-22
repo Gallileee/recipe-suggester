@@ -1,5 +1,5 @@
 import { parseModelJson, postJson } from "./http.js";
-import { ProviderError, type GenerateRequest, type Provider } from "./types.js";
+import { MAX_OUTPUT_TOKENS, ProviderError, type GenerateRequest, type Provider } from "./types.js";
 
 // gemini-3.8-flash is newer but was often overloaded (503) on the free tier; 3.6 is the reliable default.
 export const GEMINI_DEFAULT_MODEL = "gemini-3.6-flash";
@@ -21,7 +21,11 @@ export function createGeminiProvider(apiKey: string): Provider {
           {
             systemInstruction: { parts: [{ text: req.system }] },
             contents: [{ role: "user", parts: [{ text: req.prompt }] }],
-            generationConfig: { responseMimeType: "application/json", responseJsonSchema: req.jsonSchema },
+            generationConfig: {
+              responseMimeType: "application/json",
+              responseJsonSchema: req.jsonSchema,
+              maxOutputTokens: MAX_OUTPUT_TOKENS,
+            },
           },
         );
       } catch (err) {
