@@ -6,7 +6,7 @@ import { createDemoProvider } from "../providers/demo.js";
 import { createGeminiProvider } from "../providers/gemini.js";
 import { createProvider, resolveProviderName } from "../providers/index.js";
 import { createOpenAIProvider } from "../providers/openai.js";
-import { ProviderError } from "../providers/types.js";
+import { parseRetryAfter, ProviderError } from "../providers/types.js";
 import { ResponseSchema, suggestRecipes } from "../recipes.js";
 import { sampleRecipe } from "./helpers.js";
 
@@ -23,13 +23,13 @@ const answer = { recipes: [sampleRecipe] };
 interface Call { url: string; headers: Headers; body: any }
 
 /** Answer every fetch with this, and record the calls. */
-function stubFetch(status: number, body: unknown): Call[] {
+function stubFetch(status: number, body: unknown, extraHeaders: Record<string, string> = {}): Call[] {
   const calls: Call[] = [];
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
     return new Response(typeof body === "string" ? body : JSON.stringify(body), {
       status,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...extraHeaders },
     });
   };
   return calls;
@@ -79,6 +79,36 @@ test("HTTP errors are transient only when a retry can help", async () => {
     for (const provider of [createOpenAIProvider("k"), createGeminiProvider("k"), anthropic()]) {
       await assert.rejects(provider.generate(request), failsWith(transient, status), `${provider.name} ${status}`);
     }
+  }
+});
+
+test("parseRetryAfter reads seconds and HTTP dates and ignores nonsense", () => {
+  const now = Date.parse("Tue, 22 Dec 2026 10:00:00 GMT");
+  const cases: [string | null, number | undefined][] = [
+    ["0", 0], [" 30 ", 30_000], ["1.5", 1500], ["Tue, 22 Dec 2026 10:00:20 GMT", 20_000], ["Tuesday, 22-Dec-26 10:01:00 GMT", 60_000],
+    ["Tue, 22 Dec 2026 09:00:00 GMT", 0], [null, undefined], ["", undefined], ["-5", undefined], ["soon", undefined], ["Sunny", undefined], ["1e3", undefined],
+  ];
+  for (const [value, expected] of cases) assert.equal(parseRetryAfter(value, now), expected, String(value));
+});
+
+test("every provider passes Retry-After on", async () => {
+  stubFetch(429, { error: { message: "slow down" } }, { "Retry-After": "7" });
+  for (const provider of [createOpenAIProvider("k"), createGeminiProvider("k"), anthropic()]) {
+    await assert.rejects(provider.generate(request), (err: unknown) => err instanceof ProviderError && err.retryAfterMs === 7000, provider.name);
+  }
+});
+
+test("aborting the signal aborts every provider's HTTP request", async () => {
+  for (const provider of [createOpenAIProvider("k"), createGeminiProvider("k"), anthropic()]) {
+    let aborted = false;
+    const controller = new AbortController();
+    globalThis.fetch = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener("abort", () => { aborted = true; reject(new DOMException("aborted", "AbortError")); });
+        controller.abort();
+      });
+    await assert.rejects(provider.generate({ ...request, signal: controller.signal }), ProviderError, provider.name);
+    assert.ok(aborted, provider.name);
   }
 });
 

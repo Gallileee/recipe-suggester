@@ -27,6 +27,7 @@ export function createGeminiProvider(apiKey: string): Provider {
               maxOutputTokens: MAX_OUTPUT_TOKENS,
             },
           },
+          req.signal,
         );
       } catch (err) {
         // Gemini reports a bad key as 400 "API key not valid"; treat it like a 401 elsewhere.

@@ -12,8 +12,8 @@ import {
   suggestRecipes,
   toPortableJsonSchema,
   validateRequest,
-  withRetry,
 } from "../recipes.js";
+import { withRetry } from "../retry.js";
 import { fakeProvider, sampleRecipe } from "./helpers.js";
 
 const noDelay = { retries: 3, baseDelayMs: 1 };
@@ -174,14 +174,6 @@ test("withRetry doubles the delay each time and adds at most 25 % jitter", async
   );
   assert.equal(delays.length, 3);
   delays.forEach((delay, i) => assert.ok(delay >= 8 * 2 ** i && delay <= 10 * 2 ** i, `delay ${i + 1} was ${delay}`));
-});
-
-test("withRetry stops when nobody is waiting any more", async () => {
-  let calls = 0;
-  await assert.rejects(
-    withRetry(async () => { calls++; throw overloaded(); }, { ...noDelay, isCancelled: () => true }),
-  );
-  assert.equal(calls, 1);
 });
 
 test("answers that do not match the schema are never returned", async () => {

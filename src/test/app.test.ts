@@ -209,24 +209,46 @@ test("demo and live answers say which they are", async (t) => {
   assert.equal(res.json.recipes.length, 3);
 });
 
-test("retries stop when the visitor has left", async (t) => {
-  let calls = 0;
+/** Post a request and hang up as soon as the provider is called for the nth time. */
+async function hangUp(t: TestContext, nth: number, answer: () => unknown) {
+  const signals: AbortSignal[] = [];
   let client: http.ClientRequest;
   const app = await startApp(t, {
-    retry: { baseDelayMs: 100 },
-    generate: async () => {
-      calls++;
-      client.destroy();
-      throw new ProviderError("overloaded", true, 529);
+    retry: { baseDelayMs: 20 },
+    generate: async ({ signal }) => {
+      signals.push(signal!);
+      if (signals.length === nth) {
+        client.destroy();
+        await new Promise((resolve) => setTimeout(resolve, 50)); // still working when the visitor leaves
+      }
+      return answer();
     },
   });
   client = http.request({
     host: "127.0.0.1", port: app.port, method: "POST", path: "/api/recipes", agent: false, headers: { "Content-Type": "application/json" },
   });
   client.on("error", () => {});
-  client.end(JSON.stringify({ ingredients: "eggs" }));
-  await new Promise((resolve) => setTimeout(resolve, 500)); // a second attempt would come after 100-125 ms
-  assert.equal(calls, 1);
+  client.end(JSON.stringify({ ingredients: "eggs", maxCookTimeMinutes: 1 }));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  return { signals, logs: app.logs };
+}
+
+test("when the visitor cancels, the running call is aborted and no other is made", async (t) => {
+  const failing = await hangUp(t, 2, () => { throw new ProviderError("overloaded", true, 529); });
+  assert.equal(failing.signals.length, 2);
+  assert.ok(failing.signals[1].aborted);
+  assert.match(failing.logs.at(-1)!, /Cancelled by the visitor/);
+  const wrongAnswer = await hangUp(t, 1, () => ({ recipes: [sampleRecipe] })); // would be asked for again
+  assert.equal(wrongAnswer.signals.length, 1);
+});
+
+test("an answered request does not count as cancelled", async (t) => {
+  let signal: AbortSignal | undefined;
+  const app = await startApp(t, { generate: async (req) => { signal = req.signal; return { recipes: [sampleRecipe] }; } });
+  assert.equal((await app.post({ ingredients: "eggs" })).status, 200);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(signal?.aborted, false);
+  assert.deepEqual(app.logs, []);
 });
 
 test("an unexpected error is a plain 500 and is logged", async (t) => {

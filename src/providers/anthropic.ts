@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type { ZodType } from "zod";
-import { isTransientStatus, MAX_OUTPUT_TOKENS, ProviderError, type GenerateRequest, type Provider } from "./types.js";
+import { isTransientStatus, MAX_OUTPUT_TOKENS, parseRetryAfter, ProviderError, type GenerateRequest, type Provider } from "./types.js";
 
 export const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5";
 
@@ -17,17 +17,20 @@ export function createAnthropicProvider(schema: ZodType, client?: Anthropic): Pr
     async generate(req: GenerateRequest) {
       let response;
       try {
-        response = await api.beta.messages.parse({
-          model,
-          max_tokens: MAX_OUTPUT_TOKENS,
-          // Claude Opus 5.5 always thinks; "low" effort is plenty for recipe ideas and keeps it fast.
-          output_config: { effort: "low", format: zodOutputFormat(schema) },
-          // If a safety classifier declines, let the API retry on a suitable fallback model.
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
-          system: req.system,
-          messages: [{ role: "user", content: req.prompt }],
-        });
+        response = await api.beta.messages.parse(
+          {
+            model,
+            max_tokens: MAX_OUTPUT_TOKENS,
+            // Claude Opus 5.5 always thinks; "low" effort is plenty for recipe ideas and keeps it fast.
+            output_config: { effort: "low", format: zodOutputFormat(schema) },
+            // If a safety classifier declines, let the API retry on a suitable fallback model.
+            betas: ["server-side-fallback-2026-07-01"],
+            fallbacks: "default",
+            system: req.system,
+            messages: [{ role: "user", content: req.prompt }],
+          },
+          { signal: req.signal },
+        );
       } catch (err) {
         throw toProviderError(err);
       }
@@ -51,7 +54,12 @@ function toProviderError(err: unknown): ProviderError {
     return new ProviderError(`anthropic: network error (${err.message})`, true); // includes timeouts
   }
   if (err instanceof Anthropic.APIError && err.status !== undefined) {
-    return new ProviderError(`anthropic API error ${err.status}: ${err.message}`, isTransientStatus(err.status), err.status);
+    return new ProviderError(
+      `anthropic API error ${err.status}: ${err.message}`,
+      isTransientStatus(err.status),
+      err.status,
+      parseRetryAfter(err.headers?.get("retry-after")),
+    );
   }
   return new ProviderError(`anthropic: ${(err as Error).message ?? String(err)}`, false);
 }

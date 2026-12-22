@@ -9,8 +9,9 @@ import {
   suggestRecipes,
   validateRequest,
   type RecipeRequest,
-  type RetryOptions,
+  type SuggestOptions,
 } from "./recipes.js";
+import { CancelledError } from "./retry.js";
 
 const MAX_BODY_BYTES = 10_000;
 
@@ -40,7 +41,8 @@ export interface AppOptions {
   maxRequestsPerMinute?: number;
   /** Refuse requests whose Host header is not this computer. */
   loopbackOnly?: boolean;
-  retry?: Partial<RetryOptions>;
+  retry?: SuggestOptions["retry"];
+  totalMs?: number;
   log?: (message: string) => void;
 }
 
@@ -58,7 +60,7 @@ const STATUS_BY_KIND = { input: 400, config: 503, provider: 502 } as const;
 
 /** The web UI and its API, not yet listening. */
 export function createApp(options: AppOptions = {}): http.Server {
-  const { getProvider = currentProvider, maxRequestsPerMinute = 10, loopbackOnly = true, retry, log = console.warn } = options;
+  const { getProvider = currentProvider, maxRequestsPerMinute = 10, loopbackOnly = true, retry, totalMs, log = console.warn } = options;
   const takeSlot = createLimiter(maxRequestsPerMinute, 60_000);
 
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -84,15 +86,20 @@ export function createApp(options: AppOptions = {}): http.Server {
     if (req.method === "POST" && path === "/api/recipes") {
       const request = validateRequest(await readRecipeRequest(req));
       const provider = getProvider();
+      // The browser closes the connection when the visitor presses Cancel or leaves the page.
+      const cancelled = new AbortController();
+      if (res.destroyed) return;
+      res.once("close", () => { if (!res.writableFinished) cancelled.abort(); });
       takeSlot(); // last, so that typos and a missing key do not use up the limit
       const recipes = await suggestRecipes(request, {
         provider,
         retry: {
           onRetry: (attempt, delayMs, err) =>
             log(`Transient API error (${(err as Error).message}), retry ${attempt} in ${delayMs} ms`),
-          isCancelled: () => res.destroyed,
           ...retry,
         },
+        totalMs,
+        signal: cancelled.signal,
         onAskAgain: (problems) => log(`Asking again: ${problems.join(" ")}`),
       });
       sendJson(res, 200, { recipes, demo: provider.name === "demo", dietNotice: dietNotice(request.constraints.dietary) });
@@ -106,6 +113,8 @@ export function createApp(options: AppOptions = {}): http.Server {
     handle(req, res).catch((err: unknown) => {
       if (err instanceof HttpError) {
         sendJson(res, err.status, { error: err.message }, err.headers);
+      } else if (err instanceof CancelledError) {
+        log("Cancelled by the visitor, no further provider calls.");
       } else if (err instanceof RecipeError) {
         if (err.kind !== "input") log(`${err.message}${err.detail ? ` ${err.detail}` : ""}`);
         sendJson(res, STATUS_BY_KIND[err.kind], { error: err.message });

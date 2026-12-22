@@ -2,6 +2,7 @@ import { z } from "zod";
 import { checkRecipe, type CheckedRecipe } from "./check.js";
 import { createProvider, ProviderConfigError, ProviderError, type Provider } from "./providers/index.js";
 import type { JsonSchema } from "./providers/types.js";
+import { orAborted, TimeLimitError, withRetry, withTimeLimit, type RetryOptions } from "./retry.js";
 
 // ---------- Input ----------
 
@@ -147,41 +148,15 @@ export function buildPrompt(req: RecipeRequest, problems: string[] = []): string
   return lines.join("\n");
 }
 
-// ---------- Retry ----------
-
-export interface RetryOptions {
-  retries: number; // retries after the first attempt
-  baseDelayMs: number;
-  onRetry?: (attempt: number, delayMs: number, err: unknown) => void;
-  /** Return true to stop retrying, e.g. because nobody is waiting for the answer any more. */
-  isCancelled?: () => boolean;
-}
-
-/** Providers mark rate limits, overload, 5xx, timeouts, network errors and malformed output as transient. */
-export function isTransient(err: unknown): boolean {
-  return err instanceof ProviderError && err.transient;
-}
-
-export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOptions): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fn();
-    } catch (err) {
-      if (attempt >= opts.retries || !isTransient(err)) throw err;
-      // Exponential backoff with jitter: base, 2*base, 4*base ... (+0-25 %)
-      const delayMs = Math.round(opts.baseDelayMs * 2 ** attempt * (1 + Math.random() * 0.25));
-      opts.onRetry?.(attempt + 1, delayMs, err);
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
-      if (opts.isCancelled?.()) throw err;
-    }
-  }
-}
-
 // ---------- Main entry point ----------
 
 export interface SuggestOptions {
   provider?: Provider;
-  retry?: Partial<RetryOptions>;
+  retry?: Partial<Omit<RetryOptions, "signal" | "deadline">>;
+  /** Time for everything together: attempts, waiting and asking again. */
+  totalMs?: number;
+  /** Abort it to cancel the running call and prevent any further one. */
+  signal?: AbortSignal;
   /** Called before the provider is asked a second time because its answer broke the rules. */
   onAskAgain?: (problems: string[]) => void;
 }
@@ -203,6 +178,7 @@ export async function suggestRecipes(req: RecipeRequest, opts: SuggestOptions = 
   req = validateRequest(req);
 
   const provider = opts.provider ?? currentProvider();
+  const { totalMs = 180_000 } = opts;
   const retry: RetryOptions = { retries: 3, baseDelayMs: 1000, ...opts.retry };
   const generateRequest = {
     system: SYSTEM_PROMPT,
@@ -210,8 +186,8 @@ export async function suggestRecipes(req: RecipeRequest, opts: SuggestOptions = 
     ingredients: req.ingredients,
   };
 
-  async function ask(problems: string[] = []) {
-    const raw = await provider.generate({ ...generateRequest, prompt: buildPrompt(req, problems) });
+  async function ask(signal: AbortSignal, problems: string[] = []) {
+    const raw = await provider.generate({ ...generateRequest, prompt: buildPrompt(req, problems), signal });
     const parsed = ResponseSchema.safeParse(raw);
     if (!parsed.success || parsed.data.recipes.length === 0) {
       // Output that doesn't match the schema is usually a one-off; retry it.
@@ -226,23 +202,30 @@ export async function suggestRecipes(req: RecipeRequest, opts: SuggestOptions = 
   }
 
   try {
-    const first = await withRetry(() => ask(), retry);
-    // Demo recipes never change, and nobody should pay for an answer they will not see.
-    if (first.problems.length === 0 || provider.name === "demo" || retry.isCancelled?.()) return first.recipes;
-    opts.onAskAgain?.(first.problems);
-    try {
-      const second = await ask(first.problems); // a single call, so a stubborn model costs at most one more
-      return second.good >= first.good ? second.recipes : first.recipes;
-    } catch (err) {
-      if (err instanceof ProviderError) return first.recipes; // recipes with notes are better than an error
-      throw err;
-    }
+    return await withTimeLimit(totalMs, opts.signal, async (signal) => {
+      const deadline = performance.now() + totalMs;
+      const first = await withRetry(() => ask(signal), { ...retry, signal, deadline });
+      // Demo recipes never change, and an answer that is likely to be cut off by the time limit is not worth paying for.
+      const tooLate = deadline - performance.now() < totalMs / 4;
+      if (first.problems.length === 0 || provider.name === "demo" || tooLate) return first.recipes;
+      opts.onAskAgain?.(first.problems);
+      try {
+        // A single call, so a stubborn model costs at most one more.
+        const second = await orAborted(() => ask(signal, first.problems), signal);
+        return second.good >= first.good ? second.recipes : first.recipes;
+      } catch (err) {
+        // Recipes with notes are better than an error.
+        if (err instanceof ProviderError || err instanceof TimeLimitError) return first.recipes;
+        throw err;
+      }
+    });
   } catch (err) {
     throw toRecipeError(err, provider);
   }
 }
 
 function toRecipeError(err: unknown, provider: Provider): Error {
+  if (err instanceof TimeLimitError) return new RecipeError(`${err.message} Try again later.`, "provider");
   if (!(err instanceof ProviderError)) return err instanceof Error ? err : new Error(String(err));
   const keyVar = `${provider.name.toUpperCase()}_API_KEY`;
   if (err.status === 401) return new RecipeError(`Invalid API key. Check ${keyVar} in your .env file.`, "config");
@@ -250,11 +233,21 @@ function toRecipeError(err: unknown, provider: Provider): Error {
   if (err.status === 404) {
     return new RecipeError(`Model "${provider.model}" was not found. Set ${provider.name.toUpperCase()}_MODEL in .env to a model your account can use.`, "config");
   }
+  if (err.transient && err.retryAfterMs) {
+    return new RecipeError(`The ${provider.name} API is temporarily unavailable. It asks to wait ${duration(err.retryAfterMs)} before the next try.`, "provider", err.message);
+  }
   if (err.transient) {
     return new RecipeError(`The ${provider.name} API is temporarily unavailable (gave up after retrying).`, "provider", err.message);
   }
   if (err.status === undefined) return new RecipeError(err.message, "provider"); // our own wording, e.g. a refusal
   return new RecipeError(`The ${provider.name} API rejected the request.`, "provider", err.message);
+}
+
+function duration(ms: number): string {
+  const seconds = Math.ceil(ms / 1000);
+  if (seconds < 120) return `${seconds} s`;
+  const minutes = Math.ceil(seconds / 60);
+  return minutes < 120 ? `${minutes} min` : `${Math.ceil(minutes / 60)} h`;
 }
 
 // ---------- Formatting ----------
