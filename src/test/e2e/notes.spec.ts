@@ -29,6 +29,6 @@ test("the form says what the diet check is worth before anything is asked", asyn
   await expect(page.getByText("That does not replace reading labels")).toBeVisible();
   await page.getByLabel("Ingredients, separated by commas").fill("eggs");
   await page.getByRole("button", { name: "Suggest recipes" }).click();
-  await expect(page.getByRole("status")).toHaveText("1 recipe.");
+  await expect(page.locator("#status")).toHaveText("1 recipe.");
   await expect(page.locator("#diet-notice")).toBeHidden();
 });

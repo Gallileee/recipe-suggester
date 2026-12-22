@@ -15,10 +15,14 @@ import {
 const MAX_BODY_BYTES = 10_000;
 
 /** The only files the server ever reads from disk. */
+const SCRIPT = "text/javascript; charset=utf-8";
 const PAGES: Record<string, { file: string; type: string }> = {
-  "/": { file: "index.html", type: "text/html; charset=utf-8" },
-  "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
-  "/style.css": { file: "style.css", type: "text/css; charset=utf-8" },
+  "/": { file: "../public/index.html", type: "text/html; charset=utf-8" },
+  "/app.js": { file: "../public/app.js", type: SCRIPT },
+  "/style.css": { file: "../public/style.css", type: "text/css; charset=utf-8" },
+  // Built modules the page shares with the CLI.
+  "/shopping.js": { file: "./shopping.js", type: SCRIPT },
+  "/ingredients.js": { file: "./ingredients.js", type: SCRIPT },
 };
 
 const SECURITY_HEADERS = {
@@ -66,7 +70,7 @@ export function createApp(options: AppOptions = {}): http.Server {
 
     if (req.method === "GET" && Object.hasOwn(PAGES, path)) {
       const { file, type } = PAGES[path];
-      const content = await readFile(new URL(`../public/${file}`, import.meta.url));
+      const content = await readFile(new URL(file, import.meta.url));
       res.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": type, "Cache-Control": "no-cache" });
       res.end(content);
       return;

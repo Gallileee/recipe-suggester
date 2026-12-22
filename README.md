@@ -32,6 +32,8 @@ ignored. The page, the CLI and every recipe title say so. Demo mode only runs wh
 - **Output per recipe:** title, ingredients (`[x]` have it / `[ ]` missing), numbered steps, estimated cook time.
 - **Checked answers:** cook time, servings, diet and the "in your fridge" marks are compared with your request. See
   [How answers are checked](#how-answers-are-checked).
+- **Shopping list:** the missing ingredients of the recipes you choose, merged into one list to copy or print. See
+  [Shopping list](#shopping-list).
 - **Error handling:** input validation, friendly messages for a missing/invalid API key, refusals and cut-off responses.
 - **Multiple providers:** Claude, OpenAI or Gemini, picked automatically from the key you set. See [Choosing the AI provider](#choosing-the-ai-provider).
 - **Retries:** transient API failures (429 rate limit, 5xx / 529 overloaded, timeouts, network errors and
@@ -109,6 +111,7 @@ npm start -- [options] <ingredients...>
 | `-c, --cuisine <text>` | Preferred cuisine, e.g. `italian`                   |
 | `-t, --max-time <min>` | Maximum total cook time in minutes                  |
 | `-s, --servings <n>`   | Number of servings (default 2)                      |
+| `-l, --shopping-list`  | Add one shopping list; in a terminal you choose for which recipes, otherwise for all |
 | `--demo`               | Show sample recipes, no AI and no key               |
 | `--json`               | Print raw JSON instead of formatted text            |
 | `-h, --help`           | Show help                                           |
@@ -161,6 +164,20 @@ ingredient names with a short list ([src/diet.ts](src/diet.ts)) for vegan, veget
 dairy, nuts, eggs, fish, shellfish, pork, halal and kosher. It does not look at the steps, traces, or what a product is
 made of, and for any other diet it says that nothing was checked. The cook time is the model's own estimate; only the
 number is compared with your limit.
+
+## Shopping list
+
+In the page, tick recipes and the list below them updates; **Copy** and **Print** take only the list. In the CLI, add
+`--shopping-list` (with `--json` the output becomes `{ "recipes": [...], "shoppingList": { "buy": [...], "check": [...] } }`).
+
+- Names are merged when they are the same apart from plurals, case and words like "large" or "grated". "Rice" and
+  "brown rice" stay two lines.
+- Amounts are added only within one kind of unit: g and kg, oz and lb, ml and l, tsp and tbsp, or the same countable
+  thing (pieces, cloves, cans, cups). Everything else is shown side by side, e.g. `500 ml + 1 cup`, and so are ranges,
+  "2 large" and "400 g, cooked" next to "100 g".
+- Ingredients with a doubtful fridge mark are listed under **Check at home**.
+
+The page and the CLI run the same code, [src/shopping.ts](src/shopping.ts).
 
 ## Web server security
 
@@ -275,6 +292,7 @@ Transient error (gemini API error 503: This model is currently experiencing high
 ```
 src/recipes.ts           core logic: validation, prompt, schema, retry, formatting
 src/check.ts             compares each recipe with the request
+src/shopping.ts          shopping list, shared by the CLI and the page
 src/diet.ts              short list of obvious diet conflicts
 src/ingredients.ts       comparing ingredient names
 src/providers/index.ts   provider selection from env (PROVIDER / which key is set)

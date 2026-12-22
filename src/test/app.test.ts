@@ -165,7 +165,7 @@ test("attack: keys and provider details stay on the server", async (t) => {
   assert.equal(failed.status, 502);
   assert.match(app.logs.join("\n"), /org-123/); // the owner still sees why
   const replies = [failed];
-  for (const path of ["/", "/app.js", "/style.css", "/api/status"]) {
+  for (const path of ["/", "/app.js", "/style.css", "/shopping.js", "/ingredients.js", "/api/status"]) {
     const res = await app.send("GET", path);
     assert.equal(res.status, 200, path);
     replies.push(res);
@@ -175,7 +175,7 @@ test("attack: keys and provider details stay on the server", async (t) => {
 
 test("only the page's own files are served", async (t) => {
   const app = await startApp(t);
-  for (const path of ["/.env", "/../.env", "/..%2f.env", "/package.json", "/constructor", "//", "/index.html/../../.env"]) {
+  for (const path of ["/.env", "/../.env", "/..%2f.env", "/package.json", "/server.js", "/providers/index.js", "/constructor", "//", "/index.html/../../.env"]) {
     assert.equal((await app.send("GET", path)).status, 404, path);
   }
   assert.equal((await app.send("GET", "/?from=mail")).status, 200);

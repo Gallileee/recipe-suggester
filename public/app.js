@@ -1,3 +1,5 @@
+import { formatItem, formatShoppingList, shoppingList } from "/shopping.js";
+
 const form = document.getElementById("form");
 const statusEl = document.getElementById("status");
 const results = document.getElementById("results");
@@ -24,7 +26,73 @@ function renderNotes(notes) {
   return list;
 }
 
+const shopping = {
+  section: document.getElementById("shopping"),
+  hint: document.getElementById("shopping-hint"),
+  items: document.getElementById("shopping-items"),
+  actions: document.getElementById("shopping-actions"),
+  status: document.getElementById("shopping-status"),
+};
+let currentList;
+
+function itemList(items) {
+  const list = el("ul", "items");
+  for (const item of items) list.append(el("li", "", formatItem(item)));
+  return list;
+}
+
+/** Show the list for the chosen recipes. */
+function renderShopping(chosen) {
+  currentList = shoppingList(chosen);
+  const { buy, check } = currentList;
+  const empty = buy.length + check.length === 0;
+  shopping.section.hidden = false;
+  shopping.status.textContent = "";
+  shopping.actions.hidden = empty;
+  shopping.hint.textContent =
+    chosen.length === 0 ? "Choose at least one recipe above to list what you need to buy."
+    : buy.length === 0 ? "Nothing to buy."
+    : `Missing for: ${chosen.map((r) => r.title).join(", ")}`;
+  shopping.items.replaceChildren(
+    ...(buy.length > 0 ? [itemList(buy)] : []),
+    ...(check.length > 0 ? [el("h3", "", "Check at home"), itemList(check)] : []),
+  );
+}
+
+document.getElementById("copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(formatShoppingList(currentList));
+    shopping.status.textContent = "Copied.";
+  } catch {
+    // Browsers only allow copying on localhost and https.
+    getSelection().selectAllChildren(shopping.items);
+    shopping.status.textContent = "The browser did not allow copying. The list is selected. Press Ctrl+C (Cmd+C on a Mac).";
+  }
+});
+
+document.getElementById("print").addEventListener("click", () => {
+  document.body.classList.add("print-list");
+  window.print();
+});
+window.addEventListener("afterprint", () => document.body.classList.remove("print-list"));
+
+function renderChoice(recipe, chosen, recipes) {
+  const label = el("label", "choice");
+  const box = el("input");
+  box.type = "checkbox";
+  box.setAttribute("aria-label", `Add to the shopping list: ${recipe.title}`);
+  box.addEventListener("change", () => {
+    if (box.checked) chosen.add(recipe);
+    else chosen.delete(recipe);
+    renderShopping(recipes.filter((r) => chosen.has(r)));
+  });
+  label.append(box, "Add to the shopping list");
+  return label;
+}
+
 function render(recipes) {
+  const chosen = new Set();
+  renderShopping([]);
   results.replaceChildren();
   for (const r of recipes) {
     const card = el("article");
@@ -43,6 +111,7 @@ function render(recipes) {
       ingredients,
       el("h3", "", "Steps"),
       steps,
+      renderChoice(r, chosen, recipes),
     );
     results.append(card);
   }
@@ -74,6 +143,7 @@ form.addEventListener("submit", async (e) => {
   button.disabled = true;
   results.replaceChildren();
   dietNotice.hidden = true;
+  shopping.section.hidden = true;
   setStatus("Looking for recipes. This can take a minute.");
   try {
     const { recipes, demo, dietNotice: notice } = await requestRecipes();

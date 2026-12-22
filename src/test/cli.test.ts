@@ -36,6 +36,16 @@ test("--demo shows where a sample does not fit the request, and what the diet ch
   assert.match(stderr, /does not replace reading labels/);
 });
 
+test("--shopping-list adds one list for all recipes, as text and as JSON", () => {
+  const text = run("cli.js", ["--demo", "-l", "eggs, rice, spinach"]);
+  assert.equal(text.status, 0, text.stderr);
+  assert.match(text.stdout, /\nShopping list\n(- .+\n)*- garlic: 4 cloves\n/);
+  assert.doesNotMatch(text.stdout, /^- eggs/m);
+  const { recipes, shoppingList } = JSON.parse(run("cli.js", ["--demo", "--json", "-l", "eggs"]).stdout);
+  assert.equal(recipes.length, 3);
+  assert.ok(shoppingList.buy.some((i: { name: string; amount: string }) => i.name === "garlic" && i.amount === "4 cloves"));
+});
+
 test("without a key and without --demo the CLI fails and says what to do", () => {
   const { status, stdout, stderr } = run("cli.js", ["eggs"]);
   assert.equal(status, 1);
