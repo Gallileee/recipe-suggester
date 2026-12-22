@@ -77,10 +77,11 @@ document.getElementById("print").addEventListener("click", () => {
 });
 window.addEventListener("afterprint", () => document.body.classList.remove("print-list"));
 
-function renderChoice(recipe, chosen, recipes) {
+function renderChoice(recipe, recipes) {
   const label = el("label", "choice");
   const box = el("input");
   box.type = "checkbox";
+  box.checked = chosen.has(recipe);
   box.setAttribute("aria-label", `Add to the shopping list: ${recipe.title}`);
   box.addEventListener("change", () => {
     if (box.checked) chosen.add(recipe);
@@ -91,11 +92,28 @@ function renderChoice(recipe, chosen, recipes) {
   return label;
 }
 
+/** Recipes on the shopping list. They stay on the page when a new search replaces the others. */
+const chosen = new Set();
+
+const sameRecipe = (a, b) =>
+  a.title === b.title && JSON.stringify([a.ingredients, a.steps]) === JSON.stringify([b.ingredients, b.steps]);
+
 function render(recipes) {
-  const chosen = new Set();
-  renderShopping([]);
+  // The same recipe again replaces the old copy: its notes are about this request.
+  for (const old of [...chosen]) {
+    const again = recipes.find((r) => sameRecipe(r, old));
+    if (!again) continue;
+    chosen.delete(old);
+    chosen.add(again);
+  }
+  const kept = [...chosen].filter((r) => !recipes.includes(r));
+  const shown = [...recipes, ...kept];
+  renderShopping(shown.filter((r) => chosen.has(r)));
   results.replaceChildren();
-  for (const r of recipes) {
+  for (const r of shown) {
+    if (r === kept[0]) {
+      results.append(el("h2", "", "Still on your shopping list"), el("p", "hint", "From an earlier search, so checked against that request, not this one."));
+    }
     const card = el("article");
     const missing = r.ingredients.filter((i) => !i.inFridge).length;
     const ingredients = el("ul", "ing");
@@ -112,7 +130,7 @@ function render(recipes) {
       ingredients,
       el("h3", "", "Steps"),
       steps,
-      renderChoice(r, chosen, recipes),
+      renderChoice(r, shown),
     );
     results.append(card);
   }
@@ -152,10 +170,9 @@ form.addEventListener("submit", async (e) => {
   const { signal } = running;
   cancelButton.hidden = false;
   button.disabled = true;
-  results.replaceChildren();
-  dietNotice.hidden = true;
-  shopping.section.hidden = true;
-  setStatus("Looking for recipes. This can take a minute.");
+  // Paid-for recipes stay until there are new ones.
+  const previous = results.childElementCount > 0 ? " The recipes below are from your previous search." : "";
+  setStatus(`Looking for recipes. This can take a minute.${previous}`);
   try {
     const { recipes, demo, dietNotice: notice } = await requestRecipes(signal);
     render(recipes);
@@ -164,8 +181,8 @@ form.addEventListener("submit", async (e) => {
     const count = `${recipes.length} ${demo ? "sample " : ""}${recipes.length === 1 ? "recipe" : "recipes"}`;
     setStatus(demo ? `${count}. Not made for your diet or allergies.` : `${count}.`);
   } catch (err) {
-    if (signal.aborted) setStatus("Cancelled. No further attempts are made, but one already sent may still be billed.");
-    else setStatus(err.message, true);
+    if (signal.aborted) setStatus(`Cancelled. No further attempts are made, but one already sent may still be billed.${previous}`);
+    else setStatus(err.message + previous, true);
   } finally {
     running = undefined;
     button.disabled = false;

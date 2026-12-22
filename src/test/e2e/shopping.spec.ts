@@ -44,8 +44,43 @@ test("choosing recipes builds one list, which can be copied", async ({ page, ope
   await page.getByLabel("Add to the shopping list: Eggs").check();
   await expect(list).toContainText("Nothing to buy");
 
-  await suggest(page); // new recipes start with an empty choice
-  await expect(list).toContainText("Choose at least one recipe");
+});
+
+test("a new search keeps the recipes on the shopping list, a cancelled one keeps everything", async ({ page, open }) => {
+  let answer: () => Promise<unknown> = async () => ({ recipes });
+  await open(() => answer());
+  await suggest(page);
+  await page.getByLabel("Add to the shopping list: Pie").check();
+  const list = page.getByRole("region", { name: "Shopping list" });
+  const cards = page.getByRole("article");
+
+  answer = () => new Promise(() => {});
+  await page.getByRole("button", { name: "Suggest recipes" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.locator("#status")).toContainText("previous search");
+  await expect(cards).toHaveCount(3);
+  await expect(list.getByRole("listitem")).toHaveText(["onions: 2 pcs", "stock: 1 cup"]);
+
+  answer = async () => ({ recipes: [recipe("Curry", ["stock", "1 cup"])] });
+  await page.getByRole("button", { name: "Suggest recipes" }).click();
+  await expect(cards.getByRole("heading", { level: 2 })).toHaveText(["Curry", "Pie"]);
+  await expect(page.getByText("checked against that request, not this one")).toBeVisible();
+  await page.getByLabel("Add to the shopping list: Curry").check();
+  await expect(list.getByRole("listitem")).toHaveText(["stock: 2 cups", "onions: 2 pcs"]);
+  await page.getByLabel("Add to the shopping list: Pie").uncheck();
+  await expect(list.getByRole("listitem")).toHaveText(["stock: 1 cup"]);
+});
+
+test("a chosen recipe that comes back in a new search is not listed twice", async ({ page, open }) => {
+  await open(async () => ({ recipes }));
+  await suggest(page);
+  await page.getByLabel("Add to the shopping list: Pie").check();
+  await page.getByLabel("Servings").fill("4"); // same recipes, now with a note
+  await page.getByRole("button", { name: "Suggest recipes" }).click();
+  await expect(page.getByText("Written for 2 servings, not 4").first()).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(3);
+  await expect(page.getByLabel("Add to the shopping list: Pie")).toBeChecked();
+  await expect(page.getByRole("region", { name: "Shopping list" }).getByRole("listitem")).toHaveText(["onions: 2 pcs", "stock: 1 cup"]);
 });
 
 test("without clipboard access the list is selected for copying by hand", async ({ page, open }) => {

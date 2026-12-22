@@ -241,6 +241,7 @@ function toRecipeError(err: unknown, provider: Provider): Error {
 }
 
 function duration(ms: number): string {
+  if (ms > 24 * 3_600_000) return "more than a day";
   const seconds = Math.ceil(ms / 1000);
   if (seconds < 120) return `${seconds} s`;
   const minutes = Math.ceil(seconds / 60);

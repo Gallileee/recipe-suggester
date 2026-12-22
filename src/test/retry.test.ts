@@ -30,6 +30,12 @@ test("a Retry-After over the cap ends the request at once and says how long to w
   assert.equal(calls, 1);
 });
 
+test("an absurd Retry-After gives a readable message", async () => {
+  for (const wait of [Infinity, 69_890_092 * 3_600_000, 25 * 3_600_000]) {
+    await assert.rejects(suggest(async () => { throw busy(wait); }), /asks to wait more than a day before/);
+  }
+});
+
 test("a wait that does not fit into the time limit is not started", async () => {
   const started = performance.now();
   await assert.rejects(suggest(async () => { throw busy(5_000); }, { totalMs: 2_000 }), /asks to wait 5 s/);
