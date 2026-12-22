@@ -18,7 +18,7 @@ test("amounts in the same kind of unit are added", () => {
     [["2 pcs", "1", "1 piece"], "4"],
     [["1 clove", "2 cloves, minced"], "3 cloves"],
     [["1,5 kg", "500 g"], "2 kg"],
-    [["1 can (400 g)", "1 can (400 g)"], "2 cans, 400 g"],
+    [["400 g, cooked", "100 g, cooked"], "500 g, cooked"],
   ];
   for (const [quantities, sum] of cases) assert.equal(addAmounts(quantities), sum, quantities.join(" & "));
 });
@@ -38,6 +38,12 @@ test("what cannot be added stays side by side", () => {
     [["1/0 cup", "1 cup"], "1/0 cup + 1 cup"],
     [["999999999 g", "1 g"], "999999999 g + 1 g"],
     [["to taste", "to taste", "1 tsp"], "to taste + 1 tsp"],
+    [["to taste", "To taste"], "to taste"],
+    [["2 tbsp (30 ml)", "2 tbsp (30 ml)"], "2 tbsp (30 ml) + 2 tbsp (30 ml)"],
+    [["1 can (400 g)", "1 can (400 g)"], "1 can (400 g) + 1 can (400 g)"],
+    [["200 g, plus extra to serve", "200 g, plus extra to serve"], "200 g, plus extra to serve + 200 g, plus extra to serve"],
+    [["a can", "a can"], "a can + a can"],
+    [["one", "one"], "one + one"],
     [["2 constructor", "1"], "2 constructor + 1"],
   ];
   for (const [quantities, sum] of cases) assert.equal(addAmounts(quantities), sum, quantities.join(" & "));
@@ -51,11 +57,12 @@ test("a single amount keeps the recipe's own words, no amount is no amount", () 
 
 test("the list merges the same ingredient and leaves out what is in the fridge", () => {
   const list = shoppingList([
-    { ingredients: [missing("Tomatoes", "2 pcs"), missing("rice", "1 cup"), { name: "eggs", quantity: "2", inFridge: true }] },
-    { ingredients: [missing("large tomato", "1"), missing("brown rice", "1 cup"), missing("rice vinegar", "1 tbsp")] },
+    { ingredients: [missing("chilies", "1"), missing("Tomatoes", "2 pcs"), missing("rice", "1 cup"), { name: "eggs", quantity: "2", inFridge: true }] },
+    { ingredients: [missing("large tomato", "1"), missing("brown rice", "1 cup"), missing("chilli", "2"), missing("rice vinegar", "1 tbsp")] },
   ]);
   assert.deepEqual(list, {
     buy: [
+      { name: "chilies", amount: "3" },
       { name: "Tomatoes", amount: "3" },
       { name: "rice", amount: "1 cup" },
       { name: "brown rice", amount: "1 cup" },

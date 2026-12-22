@@ -155,29 +155,38 @@ the request.
 | Cook time over your limit, or below 1 minute | ask again, then a note |
 | Other number of servings than asked (2 if you did not say) | ask again, then a note |
 | Obvious diet conflict, e.g. butter in a vegan recipe | ask again, then a note |
+| Possible diet conflict, e.g. pesto with a nut allergy | a note |
 | Marked as in your fridge, but not on your list, or the reverse | a note, and the ingredient is marked "check" |
 
-"Ask again" means one more call with the reasons, never a loop. The better of the two answers is shown, and what is
-still wrong in it carries a note. If the second call fails, you get the first answer with its notes. Fridge marks alone
-do not trigger it: names are compared word by word, which cannot see synonyms ("scallions" and "spring onions") or
-other languages, so a mismatch is a doubt and not worth paying for.
+"Ask again" means one more call with the reasons, never a loop. The best recipes of both answers are shown, and **the
+diet decides first**: a recipe without a conflict is never replaced by one that has one, however well that fits the time
+limit. What is still wrong carries a note. If the second call fails, you get the first answer with its notes. Doubts
+do not trigger a second call: a product that only often contains something, or a fridge mark. Names are compared word by
+word, which cannot see synonyms ("scallions" and "spring onions") or other languages, so that is not worth paying for.
 
 **Diets and allergies: the check is not a guarantee and does not replace reading labels.** It compares English
-ingredient names with a short list ([src/diet.ts](src/diet.ts)) for vegan, vegetarian, pescatarian, gluten, lactose,
-dairy, nuts, eggs, fish, shellfish, pork, halal and kosher. It does not look at the steps, traces, or what a product is
-made of, and for any other diet it says that nothing was checked. The cook time is the model's own estimate; only the
-number is compared with your limit.
+ingredient names with a list ([src/diet.ts](src/diet.ts)) built around the 14 allergens of EU food law, plus vegan,
+vegetarian, pescatarian, lactose, meat, pork, honey, alcohol, halal and kosher.
+
+- The answer says which parts of your diet were checked and which were not, e.g. `nut-free, garlic allergy`:
+  nut-free was checked, "garlic" was not.
+- In doubt it warns, so expect some false alarms. Only exact names like "beef tomato" or "almond milk" are exceptions.
+- Only a part that plainly ends in "ok", "fine" or "allowed" is not treated as a restriction: `vegetarian (eggs ok)`.
+- It does not look at the title, the steps, traces, or what a product is made of.
+
+The cook time is the model's own estimate; only the number is compared with your limit.
 
 ## Shopping list
 
-In the page, tick recipes and the list below them updates; **Copy** and **Print** take only the list. In the CLI, add
+In the page, tick recipes and the list below them updates; **Copy** and **Print** take only the list. Ticked recipes
+stay when you search again. In the CLI, add
 `--shopping-list` (with `--json` the output becomes `{ "recipes": [...], "shoppingList": { "buy": [...], "check": [...] } }`).
 
 - Names are merged when they are the same apart from plurals, case and words like "large" or "grated". "Rice" and
   "brown rice" stay two lines.
 - Amounts are added only within one kind of unit: g and kg, oz and lb, ml and l, tsp and tbsp, or the same countable
-  thing (pieces, cloves, cans, cups). Everything else is shown side by side, e.g. `500 ml + 1 cup`, and so are ranges,
-  "2 large" and "400 g, cooked" next to "100 g".
+  thing (pieces, cloves, cans, cups). An amount that is not fully understood is never added: `500 ml + 1 cup`,
+  `1 can (400 g) + 1 can (400 g)`, ranges, "a can", "2 large".
 - Ingredients with a doubtful fridge mark are listed under **Check at home**.
 
 The page and the CLI run the same code, [src/shopping.ts](src/shopping.ts).
@@ -299,7 +308,7 @@ Transient error (gemini API error 503: This model is currently experiencing high
 src/recipes.ts           core logic: validation, prompt, schema, formatting
 src/check.ts             compares each recipe with the request
 src/shopping.ts          shopping list, shared by the CLI and the page
-src/diet.ts              short list of obvious diet conflicts
+src/diet.ts              list of obvious diet conflicts
 src/ingredients.ts       comparing ingredient names
 src/retry.ts             retries, Retry-After, time limit and cancelling
 src/providers/index.ts   provider selection from env (PROVIDER / which key is set)

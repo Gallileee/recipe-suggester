@@ -72,6 +72,12 @@ const FAMILIES: Family[] = [
 
 const PREPARATION = new Set(["finely", "roughly", "thinly", "freshly", "and", "chopped", "sliced", "diced", "minced", "grated", "peeled", "crushed"]);
 
+/** Other notes that are fully understood. Anything else, like "(400 g)" or "plus extra", is not added up. */
+const STATE = new Set(["cooked", "uncooked", "raw", "dry", "dried", "fresh", "frozen", "canned", "drained", "melted", "softened"]);
+
+/** Said twice, these still mean the same. "A can" twice does not. */
+const VAGUE = /^(?:to taste|as needed|as required|for (?:serving|garnish|frying)|optional|some)$/i;
+
 interface Amount {
   value: number;
   family: Family;
@@ -99,7 +105,9 @@ export function parseAmount(text: string): Amount | undefined {
   const family = unit ? FAMILIES.find(({ units }) => Object.hasOwn(units, unit)) : PIECES;
   if (!family) return undefined;
   const note = (rest[2] ?? rest[3] ?? "").trim();
-  const onlyPreparation = note.split(/[\s,]+/).every((word) => PREPARATION.has(word));
+  const noteWords = note.split(/[\s,]+/).filter(Boolean);
+  if (!noteWords.every((word) => PREPARATION.has(word) || STATE.has(word))) return undefined;
+  const onlyPreparation = noteWords.every((word) => PREPARATION.has(word));
   return { value: value * (unit ? family.units[unit] : 1), family, note: onlyPreparation && !family.keepsPreparation ? "" : note };
 }
 
@@ -112,8 +120,8 @@ export function addAmounts(quantities: string[]): string {
   for (const text of texts) {
     const amount = parseAmount(text);
     if (!amount) {
-      // "to taste" twice is still "to taste", but "2 large" twice is not "2 large".
-      if (/\p{N}/u.test(text) || !sums.includes(text)) sums.push(text);
+      const repeated = VAGUE.test(text) && sums.some((s) => typeof s === "string" && s.toLowerCase() === text.toLowerCase());
+      if (!repeated) sums.push(text);
       continue;
     }
     const same = sums.find((s): s is Amount => typeof s !== "string" && s.family === amount.family && s.note === amount.note);

@@ -6,7 +6,8 @@ function singular(word: string): string {
     .replace(/ies$/, "y")
     .replace(/oes$/, "o")
     .replace(/(ch|sh|x|ss|z)es$/, "$1")
-    .replace(/([^s])s$/, "$1");
+    .replace(/([^s])s$/, "$1")
+    .replace(/^chill?(i|y|e|ie)$/, "chili");
 }
 
 /** Lower-case words without accents and plural endings: "Jalapeños, 2 large tomatoes" -> jalapeno, large, tomato. */
@@ -35,7 +36,7 @@ const PLANTS = ["almond", "cashew", "cocoa", "coconut", "hazelnut", "hemp", "nut
 const DAIRY_LIKE = new Set(["milk", "butter", "cream", "cheese", "yogurt", "yoghurt"]);
 
 /** "coconut milk", "peanut butter". */
-export function isPlantBased(nameWords: string[]): boolean {
+function isPlantBased(nameWords: string[]): boolean {
   return nameWords.some((w) => DAIRY_LIKE.has(w)) && nameWords.some((w) => PLANTS.includes(w));
 }
 
