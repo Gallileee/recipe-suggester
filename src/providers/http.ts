@@ -1,4 +1,4 @@
-import { isTransientStatus, ProviderError } from "./types.js";
+import { isTransientStatus, parseRetryAfter, ProviderError } from "./types.js";
 
 const TIMEOUT_MS = 120_000;
 
@@ -11,24 +11,39 @@ export async function postJson(
   url: string,
   headers: Record<string, string>,
   body: unknown,
+  cancelled?: AbortSignal,
 ): Promise<any> {
   let res: Response;
   let text: string;
+  // By hand, because AbortSignal.any() is missing in Node 18.12.
+  const controller = new AbortController();
+  const cancel = () => controller.abort(cancelled?.reason);
+  if (cancelled?.aborted) cancel();
+  cancelled?.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(() => controller.abort(new Error(`timed out after ${TIMEOUT_MS / 1000} s`)), TIMEOUT_MS);
   try {
     res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: controller.signal,
     });
     text = await res.text(); // the connection can also drop while the body is being read
   } catch (err) {
     // Network failure or timeout - always worth retrying.
     throw new ProviderError(`${providerName}: network error (${(err as Error).message})`, true);
+  } finally {
+    clearTimeout(timer);
+    cancelled?.removeEventListener("abort", cancel);
   }
 
   if (!res.ok) {
-    throw new ProviderError(`${providerName} API error ${res.status}: ${extractErrorMessage(text)}`, isTransientStatus(res.status), res.status);
+    throw new ProviderError(
+      `${providerName} API error ${res.status}: ${extractErrorMessage(text)}`,
+      isTransientStatus(res.status),
+      res.status,
+      parseRetryAfter(res.headers.get("retry-after")),
+    );
   }
   try {
     return JSON.parse(text);

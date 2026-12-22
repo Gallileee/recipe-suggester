@@ -22,6 +22,7 @@ export function createOpenAIProvider(apiKey: string): Provider {
           max_output_tokens: MAX_OUTPUT_TOKENS,
           text: { format: { type: "json_schema", name: "recipes", strict: true, schema: req.jsonSchema } },
         },
+        req.signal,
       );
 
       if (data.status === "incomplete") {

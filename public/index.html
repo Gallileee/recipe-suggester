@@ -30,11 +30,28 @@
     <label>Cuisine <input name="cuisine" maxlength="80" placeholder="italian"></label>
     <label>Max cook time (min) <input name="maxCookTimeMinutes" type="number" min="1" max="1440"></label>
     <label>Servings <input name="servings" type="number" min="1" max="50" placeholder="2"></label>
+    <p class="hint full">
+      The diet is passed on to the AI, and the answer is only checked for a few obvious conflicts. That does not replace
+      reading labels, above all with an allergy.
+    </p>
     <button id="submit">Suggest recipes</button>
+    <button id="cancel" type="button" class="secondary" hidden>Cancel</button>
   </form>
 
   <p id="status" role="status"></p>
+  <p id="diet-notice" class="notice" hidden></p>
   <section id="results" aria-label="Recipes"></section>
+
+  <section id="shopping" aria-labelledby="shopping-title" hidden>
+    <h2 id="shopping-title">Shopping list</h2>
+    <p id="shopping-hint"></p>
+    <div id="shopping-items"></div>
+    <div id="shopping-actions" class="actions">
+      <button id="copy" type="button" class="secondary">Copy</button>
+      <button id="print" type="button" class="secondary">Print</button>
+    </div>
+    <p id="shopping-status" role="status"></p>
+  </section>
 </main>
 </body>
 </html>

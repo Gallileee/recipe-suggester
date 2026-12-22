@@ -3,6 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { createApp, type AppOptions } from "../app.js";
+import { dietNotice } from "../diet.js";
 import { createDemoProvider } from "../providers/demo.js";
 import { ProviderError, type Provider } from "../providers/types.js";
 import { RecipeError } from "../recipes.js";
@@ -48,7 +49,11 @@ test("POST /api/recipes passes the input to the provider and returns its recipes
   const app = await startApp(t);
   const res = await app.post({ ingredients: "eggs, rice", dietary: "vegetarian", cuisine: "", maxCookTimeMinutes: "30", servings: "" });
   assert.equal(res.status, 200);
-  assert.deepEqual(res.json, { recipes: [sampleRecipe], demo: false });
+  assert.deepEqual(res.json, {
+    recipes: [{ ...sampleRecipe, notes: [] }],
+    demo: false,
+    dietNotice: dietNotice("vegetarian"),
+  });
   assert.deepEqual(app.prompts, [
     "Ingredients I have: eggs, rice\nDietary restrictions: vegetarian\nMaximum total cook time: 30 minutes\nServings: 2",
   ]);
@@ -160,7 +165,7 @@ test("attack: keys and provider details stay on the server", async (t) => {
   assert.equal(failed.status, 502);
   assert.match(app.logs.join("\n"), /org-123/); // the owner still sees why
   const replies = [failed];
-  for (const path of ["/", "/app.js", "/style.css", "/api/status"]) {
+  for (const path of ["/", "/app.js", "/style.css", "/shopping.js", "/ingredients.js", "/api/status"]) {
     const res = await app.send("GET", path);
     assert.equal(res.status, 200, path);
     replies.push(res);
@@ -170,7 +175,7 @@ test("attack: keys and provider details stay on the server", async (t) => {
 
 test("only the page's own files are served", async (t) => {
   const app = await startApp(t);
-  for (const path of ["/.env", "/../.env", "/..%2f.env", "/package.json", "/constructor", "//", "/index.html/../../.env"]) {
+  for (const path of ["/.env", "/../.env", "/..%2f.env", "/package.json", "/server.js", "/providers/index.js", "/constructor", "//", "/index.html/../../.env"]) {
     assert.equal((await app.send("GET", path)).status, 404, path);
   }
   assert.equal((await app.send("GET", "/?from=mail")).status, 200);
@@ -204,24 +209,46 @@ test("demo and live answers say which they are", async (t) => {
   assert.equal(res.json.recipes.length, 3);
 });
 
-test("retries stop when the visitor has left", async (t) => {
-  let calls = 0;
+/** Post a request and hang up as soon as the provider is called for the nth time. */
+async function hangUp(t: TestContext, nth: number, answer: () => unknown) {
+  const signals: AbortSignal[] = [];
   let client: http.ClientRequest;
   const app = await startApp(t, {
-    retry: { baseDelayMs: 100 },
-    generate: async () => {
-      calls++;
-      client.destroy();
-      throw new ProviderError("overloaded", true, 529);
+    retry: { baseDelayMs: 20 },
+    generate: async ({ signal }) => {
+      signals.push(signal!);
+      if (signals.length === nth) {
+        client.destroy();
+        await new Promise((resolve) => setTimeout(resolve, 50)); // still working when the visitor leaves
+      }
+      return answer();
     },
   });
   client = http.request({
     host: "127.0.0.1", port: app.port, method: "POST", path: "/api/recipes", agent: false, headers: { "Content-Type": "application/json" },
   });
   client.on("error", () => {});
-  client.end(JSON.stringify({ ingredients: "eggs" }));
-  await new Promise((resolve) => setTimeout(resolve, 500)); // a second attempt would come after 100-125 ms
-  assert.equal(calls, 1);
+  client.end(JSON.stringify({ ingredients: "eggs", maxCookTimeMinutes: 1 }));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  return { signals, logs: app.logs };
+}
+
+test("when the visitor cancels, the running call is aborted and no other is made", async (t) => {
+  const failing = await hangUp(t, 2, () => { throw new ProviderError("overloaded", true, 529); });
+  assert.equal(failing.signals.length, 2);
+  assert.ok(failing.signals[1].aborted);
+  assert.match(failing.logs.at(-1)!, /Cancelled by the visitor/);
+  const wrongAnswer = await hangUp(t, 1, () => ({ recipes: [sampleRecipe] })); // would be asked for again
+  assert.equal(wrongAnswer.signals.length, 1);
+});
+
+test("an answered request does not count as cancelled", async (t) => {
+  let signal: AbortSignal | undefined;
+  const app = await startApp(t, { generate: async (req) => { signal = req.signal; return { recipes: [sampleRecipe] }; } });
+  assert.equal((await app.post({ ingredients: "eggs" })).status, 200);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(signal?.aborted, false);
+  assert.deepEqual(app.logs, []);
 });
 
 test("an unexpected error is a plain 500 and is logged", async (t) => {
