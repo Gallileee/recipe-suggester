@@ -34,11 +34,15 @@ ignored. The page, the CLI and every recipe title say so. Demo mode only runs wh
   [How answers are checked](#how-answers-are-checked).
 - **Shopping list:** the missing ingredients of the recipes you choose, merged into one list to copy or print. See
   [Shopping list](#shopping-list).
+- **Other servings:** the page scales the amounts of a recipe, and says what it could not scale. See
+  [Other servings](#other-servings).
+- **Saved recipes:** keep recipes in your browser, search them, delete with undo, export as text. Allergy warnings
+  stay, and new ones are added when you change the diet. See [Saved recipes](#saved-recipes).
 - **Error handling:** input validation, friendly messages for a missing/invalid API key, refusals and cut-off responses.
 - **Multiple providers:** Claude, OpenAI or Gemini, picked automatically from the key you set. See [Choosing the AI provider](#choosing-the-ai-provider).
 - **Retries:** transient API failures (429 rate limit, 5xx / 529 overloaded, timeouts, network errors and
   responses that don't match the schema) are retried up to 3 times with exponential backoff + jitter, and never
-  earlier than the provider's `Retry-After` asks. If that is over 60 s, the app stops and tells you how long to wait.
+  earlier than the provider asks (`Retry-After`, or the waiting time in Gemini's error body). If that is over 60 s, the app stops and tells you how long to wait.
   Everything together takes at most 180 s (see [src/retry.ts](src/retry.ts)). Non-transient errors (e.g. 400, 401)
   fail immediately.
 - **Cancel:** the button in the page, or closing it, aborts the running provider call and prevents any further one.
@@ -140,7 +144,7 @@ npm run test:e2e      # the page in a real browser; needs Node 20+
 ```
 
 The tests cover input validation, prompt building, retries, waiting and cancelling, schema validation of answers, provider
-selection, how each provider's errors are mapped, the web server's endpoints (including the attacks below) and the
+selection, scaling, saved recipes, how each provider's errors are mapped, the web server's endpoints (including the attacks below) and the
 CLI. Providers are fakes, so no API key or network is needed, and the browser tests fail if the page contacts any
 other address. They use Microsoft Edge on your computer and Chromium in CI. CI runs the typecheck, build and tests on
 Node 18, 22 and 24, and the browser tests on Node 22.
@@ -172,7 +176,9 @@ vegetarian, pescatarian, lactose, meat, pork, honey, alcohol, halal and kosher.
   nut-free was checked, "garlic" was not.
 - In doubt it warns, so expect some false alarms. Only exact names like "beef tomato" or "almond milk" are exceptions.
 - Only a part that plainly ends in "ok", "fine" or "allowed" is not treated as a restriction: `vegetarian (eggs ok)`.
-- It does not look at the title, the steps, traces, or what a product is made of.
+- The title and the steps are read too, because a model can forget to list an ingredient. A food found only there is a doubt.
+- A restriction it has no list for, such as another language, is named on the recipe as not checked.
+- It does not know about traces or what a product is made of.
 
 The cook time is the model's own estimate; only the number is compared with your limit.
 
@@ -190,6 +196,35 @@ stay when you search again. In the CLI, add
 - Ingredients with a doubtful fridge mark are listed under **Check at home**.
 
 The page and the CLI run the same code, [src/shopping.ts](src/shopping.ts).
+
+## Other servings
+
+**−** and **+** on a recipe in the page change its amounts, and the shopping list follows.
+
+- Amounts are always worked out from the original, so going up and down again ends where it started.
+- An amount that is not fully understood is not guessed: `2-3 cloves`, `1 can (400 g)`, `1.500 g` or "a handful" stay as they are
+  and say "for 2 servings", also in the shopping list.
+- The steps and the cook time are **not** scaled, and the page says so.
+
+The code is in [src/scale.ts](src/scale.ts).
+
+## Saved recipes
+
+**Save recipe** keeps a recipe in this browser (`localStorage`), with the servings you chose. Nothing is sent to the
+server, and there is no sync between browsers. You can search by title and ingredient, and download all of them as one
+text file. The file is for reading and printing; it cannot be imported.
+
+Saving must not make an allergy warning disappear, so:
+
+- a recipe keeps the warnings it had, also through delete, undo and saving it again, and the diets it was asked for or saved with are checked again each time it is shown;
+- every recipe on the page, saved or not, is also checked against the dietary restriction in the form while you type.
+  That can only add warnings;
+- the restriction is remembered in this browser and is still there after a reload. Restrictions from two tabs are joined,
+  and if the browser cannot store it, the page says so;
+- warnings are visible before you open a saved recipe, and they are in the exported file.
+
+This is the same check as for new answers, with the same limits: see [How answers are checked](#how-answers-are-checked).
+Saved data that cannot be read is reported and left alone. The code is in [src/saved.ts](src/saved.ts).
 
 ## Web server security
 
@@ -211,13 +246,14 @@ Limits you should know about:
 - There is no login, and the request limit is kept in memory and shared by everyone. Before opening the server to
   a network, put authentication in front of it and set a spending limit at the provider.
 - Cancelling closes the connection to the provider, but a call that was already sent may still be billed.
-- Only the `Retry-After` header is read. Gemini may put its waiting time into the error body instead; then the normal
-  backoff applies.
+- Saved recipes and the dietary restriction are stored unencrypted in the browser. On a shared computer, others who use
+  the same browser profile can read them.
 - Diets are only checked for obvious conflicts, see [How answers are checked](#how-answers-are-checked).
 
 ## Example run
 
-Real run with a Gemini key in `.env` (default model `gemini-3.6-flash`). The first two attempts hit a
+Real run with a Gemini key in `.env` (default model `gemini-3.6-flash`), made before answers were checked: today the
+parmesan would get a note. The first two attempts hit a
 503 "high demand" error, so you can see the
 retry logic at work:
 
@@ -305,9 +341,12 @@ Transient error (gemini API error 503: This model is currently experiencing high
 ## Project structure
 
 ```
-src/recipes.ts           core logic: validation, prompt, schema, formatting
+src/recipes.ts           core logic: validation, prompt, schema
 src/check.ts             compares each recipe with the request
 src/shopping.ts          shopping list, shared by the CLI and the page
+src/scale.ts             amounts for another number of servings
+src/saved.ts             saved recipes: storage, search, checking again, export
+src/format.ts            a recipe as text
 src/diet.ts              list of obvious diet conflicts
 src/ingredients.ts       comparing ingredient names
 src/retry.ts             retries, Retry-After, time limit and cancelling

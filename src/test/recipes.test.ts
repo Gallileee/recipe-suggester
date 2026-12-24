@@ -4,7 +4,6 @@ import { ProviderConfigError, resolveProviderName } from "../providers/index.js"
 import { ProviderError } from "../providers/types.js";
 import {
   buildPrompt,
-  formatRecipe,
   LIMITS,
   RecipeError,
   ResponseSchema,
@@ -14,6 +13,7 @@ import {
   validateRequest,
 } from "../recipes.js";
 import { withRetry } from "../retry.js";
+import { formatRecipe } from "../format.js";
 import { fakeProvider, sampleRecipe } from "./helpers.js";
 
 const noDelay = { retries: 3, baseDelayMs: 1 };

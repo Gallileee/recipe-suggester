@@ -150,3 +150,11 @@ test("demo recipes get notes, but are not asked for twice", async () => {
   assert.equal(calls, 1);
   assert.deepEqual(recipes.map((r) => r.notes.length), [0, 1, 1]);
 });
+
+test("a food that only the title names gets a note but costs no second call", async () => {
+  let calls = 0;
+  const provider = fakeProvider(async () => { calls++; return { recipes: [{ ...sampleRecipe, title: "Peanut rice" }] }; });
+  const [recipe] = await suggestRecipes(ask({ dietary: "nut allergy" }, ["eggs"]), { provider });
+  assert.equal(calls, 1);
+  assert.deepEqual(recipe.notes, [{ kind: "diet", text: 'The title mentions "peanut", so it may not be nut-free.' }]);
+});

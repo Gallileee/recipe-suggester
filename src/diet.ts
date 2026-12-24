@@ -13,19 +13,25 @@ interface Food {
   sure: string[];
   /** Often made with it, but not always: worth a note, not another call to the provider. */
   maybe: string[];
+  /** The same exceptions, for a sentence. */
+  exceptInText?: RegExp;
   /** Exact names that only sound like it. Only these words are ignored, never the rest of the name. */
   except?: RegExp;
   /** The name itself says it is made without. */
   without?: RegExp;
+  /** The same in a sentence, where it only covers the next word: "vegan butter, then the milk". */
+  withoutInText?: RegExp;
 }
 
 function food(sure: string, { maybe = "", except, without }: { maybe?: string; except?: string; without?: string } = {}): Food {
   return {
-    sure: list(sure),
+    sure: sure ? list(sure) : [],
     maybe: maybe ? list(maybe) : [],
     // At the end of the name only: "almond milk" is no milk, "almond milk chocolate" is.
     except: except ? new RegExp(`(?<= )(?:${except})(?= $)`) : undefined,
+    exceptInText: except ? new RegExp(`(?<= )(?:${except})(?= )(?! chocolate )`, "g") : undefined,
     without: without ? new RegExp(`(?<! (?:non|not)) (?:${without}) `) : undefined,
+    withoutInText: without ? new RegExp(`(?<! (?:non|not)) (?:${without})(?: \\S+)?(?= )`, "g") : undefined,
   };
 }
 
@@ -38,7 +44,7 @@ const FLOUR_PLANTS =
 const MEAT = food(
   "meat, beef, veal, pork, bacon, ham, gammon, lamb, mutton, goat, chicken, turkey, duck, goose, venison, rabbit, pheasant, quail, steak, brisket, " +
     "oxtail, spare rib, short rib, sausage, hot dog, frankfurter, bratwurst, salami, chorizo, pepperoni, prosciutto, pancetta, guanciale, mortadella, " +
-    "pastrami, bresaola, nduja, meatball, hamburger, liver, kidney, pate, foie gras, black pudding, lard, suet, tallow, gelatin, gelatine",
+    "pastrami, bresaola, nduja, meatball, hamburger, liver, kidney, pate, foie gras, black pudding, lard, suet, tallow, gelatin, gelatine, jello, jell o, poultry, sirloin",
   {
     maybe: "mince, stock, broth, bouillon, gravy, marshmallow, rennet",
     except:
@@ -47,33 +53,37 @@ const MEAT = food(
     without: VEGAN,
   },
 );
+/** Traditionally made with rennet from calves. The label says if it is not. */
+const RENNET_CHEESE = food("", {
+  maybe: "parmesan, parmigiano, grana padano, pecorino, gruyere", without: `${VEGAN}|vegetarian|veggie`,
+});
 const PORK = food(
   "pork, bacon, ham, gammon, sausage, hot dog, frankfurter, bratwurst, salami, chorizo, pepperoni, prosciutto, pancetta, guanciale, mortadella, nduja, lard, black pudding",
-  { maybe: "gelatin, gelatine, marshmallow", except: `(?:turkey|beef|chicken|lamb) (?:bacon|ham|sausage|salami|pepperoni|chorizo)|${MOCK}`, without: VEGAN },
+  { maybe: "gelatin, gelatine, jello, jell o, marshmallow", except: `(?:turkey|beef|chicken|lamb) (?:bacon|ham|sausage|salami|pepperoni|chorizo)|${MOCK}`, without: VEGAN },
 );
 const FISH = food(
   "*fish, salmon, tuna, cod, haddock, pollock, hake, halibut, plaice, sole, flounder, turbot, bass, seabass, bream, snapper, trout, mackerel, herring, kipper, " +
-    "sardine, pilchard, sprat, anchovy, eel, carp, perch, tilapia, caviar, roe, surimi, bonito, dashi, worcestershire",
+    "sardine, pilchard, sprat, anchovy, eel, carp, perch, tilapia, caviar, roe, surimi, bonito, dashi, worcestershire, nam pla, nuoc mam, basa, barramundi, branzino, lox, whiting",
   { maybe: "caesar dressing, kimchi, sushi, seafood", without: `${VEGAN}|fish free` },
 );
-const CRUSTACEANS = food("shellfish, seafood, shrimp, prawn, crab, crabmeat, lobster, crayfish, crawfish, langoustine, scampi, krill", {
+const CRUSTACEANS = food("shellfish, seafood, shrimp, prawn, crab, crabmeat, lobster, crayfish, crawfish, langoustine, scampi, krill, belacan, xo sauce", {
   maybe: "surimi, sushi, bisque", except: "crab apple", without: VEGAN,
 });
-const MOLLUSCS = food("shellfish, seafood, mussel, clam, oyster, scallop, squid, calamari, octopus, cuttlefish, snail, escargot, cockle, whelk, winkle, abalone, conch", {
+const MOLLUSCS = food("shellfish, seafood, mussel, clam, oyster, scallop, squid, calamari, octopus, cuttlefish, snail, escargot, cockle, whelk, winkle, abalone, conch, xo sauce", {
   except: "oyster mushroom", without: VEGAN,
 });
 const EGG = food(
-  "egg, mayonnaise, mayo, aioli, meringue, pavlova, hollandaise, bearnaise, omelette, omelet, frittata, quiche, custard, carbonara, eggnog, tartar sauce, tartare sauce",
+  "egg, mayonnaise, mayo, aioli, meringue, pavlova, hollandaise, bearnaise, omelette, omelet, frittata, quiche, custard, carbonara, eggnog, tartar sauce, tartare sauce, yolk, albumen, lemon curd, ladyfinger",
   { maybe: "brioche, challah, pancake, waffle, cake, muffin, fresh pasta", without: `${VEGAN}|egg free|eggless` },
 );
 const DAIRY_FOODS =
   "milk, butter, cream, cheese, yogurt, yoghurt, buttermilk, buttercream, cheesecake, cheeseburger, creme fraiche, fromage, ghee, whey, casein, caseinate, lactose, " +
   "curd, quark, skyr, kefir, labneh, lassi, raita, tzatziki, parmesan, parmigiano, grana padano, pecorino, mozzarella, burrata, cheddar, feta, ricotta, " +
   "mascarpone, halloumi, paneer, brie, camembert, gouda, edam, emmental, gruyere, manchego, provolone, gorgonzola, stilton, roquefort, monterey jack, " +
-  "queso, gelato, custard, bechamel, alfredo, milkshake, cheesy, dulce de leche, nutella";
+  "queso, gelato, custard, bechamel, alfredo, milkshake, cheesy, dulce de leche, nutella, asiago, havarti, fontina, taleggio, comte, ganache, white sauce";
 const dairy = (free: string) =>
   food(DAIRY_FOODS, {
-    maybe: "chocolate, pesto, margarine, brioche, caesar dressing",
+    maybe: "chocolate, pesto, margarine, brioche, caesar dressing, caramel",
     except: `(?:${MILK_PLANTS}) (?:milk|butter|cream|yogurt|yoghurt|creamer)|(?:apple|cocoa|cacao|shea|pumpkin) butter|butter (?:bean|lettuce)|cream of (?:tartar|coconut)|(?:bean|tofu) curd`,
     without: `${VEGAN}|dairy free|milk free|non dairy${free}`,
   });
@@ -84,20 +94,20 @@ const GLUTEN = food(
   "wheat, *wheat, wholemeal, flour, bread, *bread, breadcrumb, panko, crouton, toast, baguette, ciabatta, focaccia, sourdough, brioche, croissant, bagel, pita, pitta, " +
     "naan, bun, bread roll, pizza, pastry, filo, phyllo, pasta, spaghetti, macaroni, penne, fusilli, rigatoni, farfalle, fettuccine, linguine, tagliatelle, " +
     "lasagna, lasagne, orzo, ravioli, tortellini, cannelloni, vermicelli, noodle, ramen, udon, wonton, gyoza, couscous, bulgur, freekeh, farro, spelt, kamut, einkorn, " +
-    "emmer, triticale, barley, malt, rye, seitan, semolina, durum, matzo, tempura, breaded, beer, ale, lager, soy sauce, soya sauce, shoyu",
+    "emmer, triticale, barley, malt, rye, seitan, semolina, durum, matzo, tempura, breaded, beer, ale, lager, soy sauce, soya sauce, shoyu, gluten, roux, pie crust, roti, chapati, bucatini, pappardelle, scone, digestive",
   {
     maybe:
-      "oat, oatmeal, granola, muesli, tortilla, cake, cookie, cookies, biscuit, cracker, gnocchi, dumpling, pancake, waffle, muffin, batter, soba, teriyaki, hoisin, gravy, stock cube",
+      "oat, oatmeal, granola, muesli, tortilla, cake, cookie, cookies, biscuit, cracker, gnocchi, dumpling, pancake, waffle, muffin, batter, soba, teriyaki, hoisin, gravy, stock cube, stuffing",
     except:
       `(?:${FLOUR_PLANTS}) (?:flour )?(?:flour|pasta|noodle|spaghetti|macaroni|penne|fusilli|vermicelli|cracker|tortilla|cake)|spaghetti squash|tortilla chip|buckwheat|(?:root|ginger) beer`,
     without: "gluten free",
   },
 );
-const PEANUT = food("peanut, peanutbutter, groundnut, monkey nut, satay, nut", {
-  maybe: "praline, nougat, granola", except: "(?:brazil|pine|tiger|pecan|cashew|macadamia) nut", without: "nut free|peanut free",
+const PEANUT = food("peanut, peanutbutter, groundnut, monkey nut, satay, nut, arachis", {
+  maybe: "praline, nougat, granola, massaman, trail mix", except: "(?:brazil|pine|tiger|pecan|cashew|macadamia) nut", without: "nut free|peanut free",
 });
-const TREE_NUTS = food("nut, *nut, peanutbutter, almond, walnut, cashew, pecan, pistachio, macadamia, marzipan, praline, frangipane, nougat, nutella, gianduja, amaretti, amaretto", {
-  maybe: "pesto, granola, muesli",
+const TREE_NUTS = food("nut, *nut, peanutbutter, almond, walnut, cashew, pecan, pistachio, macadamia, marzipan, praline, frangipane, nougat, nutella, gianduja, amaretti, amaretto, filbert, orgeat, baklava, macaron, romesco, dukkah", {
+  maybe: "pesto, granola, muesli, trail mix",
   except: "(?:coco|chest|dough|do|butter)nut|(?:pine|tiger) nut",
   without: "nut free",
 });
@@ -125,7 +135,7 @@ interface Diet {
 
 const DIETS: Diet[] = [
   { label: "vegan", asked: "vegan\\p{L}*|plant[- ]based", avoid: [MEAT, FISH, CRUSTACEANS, MOLLUSCS, DAIRY, EGG, HONEY] },
-  { label: "vegetarian", asked: "(?:(?:lacto|ovo)[- ]*)*vegetari[aá]n\\p{L}*|veggie", avoid: [MEAT, FISH, CRUSTACEANS, MOLLUSCS] },
+  { label: "vegetarian", asked: "(?:(?:lacto|ovo)[- ]*)*vegetari[aá]n\\p{L}*|veggie", avoid: [MEAT, RENNET_CHEESE, FISH, CRUSTACEANS, MOLLUSCS] },
   { label: "pescatarian", asked: "pes[ck][ae]tarian", avoid: [MEAT] },
   { label: "gluten-free", asked: "gluten|wheat|co?eliacs?", avoid: [GLUTEN] },
   { label: "lactose-free", asked: "lactose", avoid: [LACTOSE] },
@@ -245,6 +255,62 @@ export function findDietConflicts(diet: string, ingredients: string[]): DietConf
       return hit ? [{ ingredient, label, ...hit }] : [];
     });
   });
+}
+
+interface RecipeText {
+  title: string;
+  ingredients: { name: string }[];
+  steps: string[];
+}
+
+/** "Toast the cumin" is not about bread, "cream the butter" is not about cream. */
+const VERBS = /^ (?:(?:then|now|next|lightly|gently) )?(?:toast|cream) (?=(?:the|your|it|them|until) )/;
+
+/** Every food of this kind a sentence names, in our words. */
+function foodsInText(text: string, items: Food[]): string[] {
+  const names = text.split(/[.!?:]/).flatMap(parts).map((part) => part.replace(VERBS, " "));
+  return names.flatMap((name) => items.flatMap((item) => {
+    const rest = name.replace(item.withoutInText ?? /$^/, "").replace(item.exceptInText ?? /$^/, "");
+    const terms = [...item.sure, ...item.maybe].filter((term) => rest.includes(term)).map((term) => term.trim());
+    const endings = ENDINGS.filter((ending) => item.sure.includes(` *${ending} `));
+    const compounds = rest.split(" ").filter((w) => !OTHER_ENDINGS.has(w) && endings.some((ending) => w.endsWith(ending)));
+    return [...terms, ...compounds];
+  }));
+}
+
+/**
+ * Foods in the title or the steps that the ingredients do not have: a model can forget to list one. Only ever a doubt.
+ * A word that is part of an ingredient's name is about that ingredient, which is judged by its full name.
+ */
+function mentionWarnings(diet: string, { title, ingredients, steps }: RecipeText): string[] {
+  const listed = ingredients.map(({ name }) => normalize(name));
+  return readDiet(diet).diets.flatMap(({ label, avoid }) => {
+    const mentioned = (texts: string[]) => {
+      const foods = [...new Set(texts.flatMap((text) => foodsInText(text, avoid)))].filter((food) => !listed.some((name) => name.includes(` ${food} `)));
+      return foods.filter((food) => !foods.some((other) => other !== food && ` ${other} `.includes(` ${food} `))).map((food) => `"${food}"`).join(", ");
+    };
+    const inTitle = mentioned([title]);
+    const inSteps = mentioned(steps);
+    return [
+      ...(inTitle ? [`The title mentions ${inTitle}, so it may not be ${label}.`] : []),
+      ...(inSteps ? [`The steps mention ${inSteps}, so it may not be ${label}.`] : []),
+    ];
+  });
+}
+
+/** The conflicts in words for the user, one per ingredient and diet, then what only the title or the steps say. */
+export function dietWarnings(diet: string, recipe: RecipeText): string[] {
+  const conflicts = findDietConflicts(diet, recipe.ingredients.map(({ name }) => name));
+  return [
+    ...conflicts.map(({ ingredient, label, sure }) => `"${ingredient}" ${sure ? "does not look" : "may not be"} ${label}.`),
+    ...mentionWarnings(diet, recipe),
+  ];
+}
+
+/** The parts of a restriction this app cannot check. */
+export function uncheckedDiets(diet: string): string[] {
+  const { diets, allowed, unknown } = readDiet(diet);
+  return diets.length + allowed.length + unknown.length === 0 && diet.trim() ? [diet.trim()] : unknown;
 }
 
 const quoted = (texts: string[]) => texts.map((text) => `"${text}"`).join(", ");

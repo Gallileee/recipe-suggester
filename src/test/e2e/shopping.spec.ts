@@ -75,7 +75,7 @@ test("a chosen recipe that comes back in a new search is not listed twice", asyn
   await open(async () => ({ recipes }));
   await suggest(page);
   await page.getByLabel("Add to the shopping list: Pie").check();
-  await page.getByLabel("Servings").fill("4"); // same recipes, now with a note
+  await page.getByLabel("Servings", { exact: true }).fill("4"); // same recipes, now with a note
   await page.getByRole("button", { name: "Suggest recipes" }).click();
   await expect(page.getByText("Written for 2 servings, not 4").first()).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(3);

@@ -23,6 +23,10 @@ const PAGES: Record<string, { file: string; type: string }> = {
   "/style.css": { file: "../public/style.css", type: "text/css; charset=utf-8" },
   // Built modules the page shares with the CLI.
   "/shopping.js": { file: "./shopping.js", type: SCRIPT },
+  "/diet.js": { file: "./diet.js", type: SCRIPT },
+  "/format.js": { file: "./format.js", type: SCRIPT },
+  "/saved.js": { file: "./saved.js", type: SCRIPT },
+  "/scale.js": { file: "./scale.js", type: SCRIPT },
   "/ingredients.js": { file: "./ingredients.js", type: SCRIPT },
 };
 

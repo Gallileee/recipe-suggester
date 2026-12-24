@@ -3,8 +3,9 @@ import "dotenv/config";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { dietNotice } from "./diet.js";
+import { formatRecipe } from "./format.js";
 import { DEMO_NOTICE } from "./providers/demo.js";
-import { currentProvider, formatRecipe, RecipeError, splitIngredients, suggestRecipes, type RecipeRequest } from "./recipes.js";
+import { currentProvider, RecipeError, splitIngredients, suggestRecipes, type RecipeRequest } from "./recipes.js";
 import { formatShoppingList, parseChoice, shoppingList } from "./shopping.js";
 
 const HELP = `Usage: npm start -- [options] <ingredient> [ingredient ...]

@@ -12,6 +12,8 @@ export async function postJson(
   headers: Record<string, string>,
   body: unknown,
   cancelled?: AbortSignal,
+  /** For an API that says in the error body how long to wait. */
+  readWait?: (errorBody: unknown) => number | undefined,
 ): Promise<any> {
   let res: Response;
   let text: string;
@@ -38,11 +40,12 @@ export async function postJson(
   }
 
   if (!res.ok) {
+    const waits = [parseRetryAfter(res.headers.get("retry-after")), readWait?.(tryParse(text))].filter((ms) => ms !== undefined);
     throw new ProviderError(
       `${providerName} API error ${res.status}: ${extractErrorMessage(text)}`,
       isTransientStatus(res.status),
       res.status,
-      parseRetryAfter(res.headers.get("retry-after")),
+      waits.length > 0 ? Math.max(...waits) : undefined, // if they differ, the longer one is never too early
     );
   }
   try {
@@ -52,13 +55,16 @@ export async function postJson(
   }
 }
 
-function extractErrorMessage(text: string): string {
+function tryParse(text: string): any {
   try {
-    const data = JSON.parse(text);
-    return data?.error?.message ?? text.slice(0, 300);
+    return JSON.parse(text);
   } catch {
-    return text.slice(0, 300);
+    return undefined;
   }
+}
+
+function extractErrorMessage(text: string): string {
+  return tryParse(text)?.error?.message ?? text.slice(0, 300);
 }
 
 /** Parse the model's JSON text answer; malformed output is treated as transient (a retry usually fixes it). */

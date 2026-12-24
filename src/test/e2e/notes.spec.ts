@@ -2,13 +2,14 @@ import { sampleRecipe } from "../helpers.js";
 import { expect, test } from "./fixtures.js";
 
 test("a recipe that breaks the rules is shown with notes, a good one without", async ({ page, open }) => {
+  const good = { ...sampleRecipe, title: "Fried rice", steps: ["Cook it."], ingredients: [sampleRecipe.ingredients[1]] };
   const title = "<img src=x onerror=alert(1)>";
   const wrong = {
-    ...sampleRecipe, title, estimatedCookTimeMinutes: 90,
+    ...good, title, estimatedCookTimeMinutes: 90,
     ingredients: [{ name: "butter", quantity: "50 g", inFridge: true }],
   };
   let calls = 0;
-  await open(async () => { calls++; return { recipes: [{ ...sampleRecipe, ingredients: [sampleRecipe.ingredients[1]] }, wrong] }; });
+  await open(async () => { calls++; return { recipes: [good, wrong] }; });
   await page.getByLabel("Ingredients, separated by commas").fill("rice");
   await page.getByLabel("Dietary restriction").fill("vegan");
   await page.getByLabel("Max cook time").fill("30");
