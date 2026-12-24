@@ -52,12 +52,11 @@ export function checkRecipe(recipe: Recipe, { ingredients: listed, constraints }
   let dietRisk: CheckResult["dietRisk"] = 0;
   const diet = constraints.dietary ?? "";
   const names = recipe.ingredients.map((i) => i.name);
-  notes.push(...dietWarnings(diet, names).map((text): Note => ({ kind: "diet", text })));
+  const warnings = dietWarnings(diet, recipe);
+  notes.push(...warnings.map((text): Note => ({ kind: "diet", text })));
+  if (warnings.length > 0) dietRisk = 1; // a doubt is worth a note, not another paid call
   for (const { food, label, sure } of findDietConflicts(diet, names)) {
-    if (!sure) {
-      dietRisk ||= 1; // a doubt is worth a note, not another paid call
-      continue;
-    }
+    if (!sure) continue;
     dietRisk = 2;
     const reason = `contains ${food}, which is not ${label}`;
     if (!reasons.includes(reason)) reasons.push(reason);

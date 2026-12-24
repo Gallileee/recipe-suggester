@@ -1,5 +1,5 @@
 import type { CheckedRecipe, Note } from "./check.js";
-import { dietNotice, dietWarnings } from "./diet.js";
+import { dietNotice, dietWarnings, uncheckedDiets } from "./diet.js";
 import { formatRecipe } from "./format.js";
 import { words } from "./ingredients.js";
 import { MAX_SERVINGS, scaleNotice, scaleRecipe } from "./scale.js";
@@ -28,11 +28,31 @@ export function recipeKey({ title, ingredients, steps }: CheckedRecipe): string 
 
 /** Look for diet conflicts again. Warnings the recipe already has always stay. */
 export function recheck(recipe: CheckedRecipe, diets: string[]): CheckedRecipe {
-  const names = recipe.ingredients.map((i) => i.name);
   const known = new Set(recipe.notes.map(({ text }) => text));
-  const found = new Set(diets.flatMap((diet) => dietWarnings(diet, names)));
+  const found = new Set(diets.flatMap((diet) => [
+    ...dietWarnings(diet, recipe),
+    ...uncheckedDiets(diet).map((part) => `"${part}" could not be checked. Check every ingredient for it yourself.`),
+  ]));
   const added = [...found].filter((text) => !known.has(text)).map((text): Note => ({ kind: "diet", text }));
   return added.length > 0 ? { ...recipe, notes: [...recipe.notes, ...added] } : recipe;
+}
+
+/** One recipe from two copies: the first one, with every diet and warning of both. */
+export function joinSaved<T extends { recipe: Pick<CheckedRecipe, "notes">; diets: string[] }>(copy: T, other: { recipe: Pick<CheckedRecipe, "notes">; diets: string[] }): T {
+  const known = new Set(copy.recipe.notes.map(({ text }) => text));
+  return {
+    ...copy,
+    recipe: { ...copy.recipe, notes: [...copy.recipe.notes, ...other.recipe.notes.filter(({ text }) => !known.has(text))] },
+    diets: [...new Set([...copy.diets, ...other.diets])],
+  };
+}
+
+/** The restrictions of two tabs in one text, without saying the same twice. */
+export function joinDiets(stored: string, own: string): string {
+  const clauses = (text: string) => text.split(",").map((part) => part.trim().toLowerCase()).filter(Boolean);
+  const has = (text: string, other: string) => clauses(other).every((clause) => clauses(text).includes(clause));
+  if (has(stored, own)) return stored;
+  return has(own, stored) ? own : `${stored}, ${own}`;
 }
 
 // ---------- Storage ----------

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkRecipe } from "../check.js";
-import { exportText, matches, readSaved, recheck, recipeKey, SAVED_KEY, updateSaved, type SavedRecipe } from "../saved.js";
+import { exportText, joinDiets, joinSaved, matches, readSaved, recheck, recipeKey, SAVED_KEY, updateSaved, type SavedRecipe } from "../saved.js";
 import { sampleRecipe } from "./helpers.js";
 
 function fakeStorage(initial?: string) {
@@ -10,7 +10,7 @@ function fakeStorage(initial?: string) {
 }
 
 const checked = (dietary: string, ...names: string[]) =>
-  checkRecipe({ ...sampleRecipe, ingredients: names.map((name) => ({ name, quantity: "100 g", inFridge: false })) }, { ingredients: ["rice"], constraints: { dietary } }).recipe;
+  checkRecipe({ ...sampleRecipe, title: "Fried rice", steps: ["Cook it."], ingredients: names.map((name) => ({ name, quantity: "100 g", inFridge: false })) }, { ingredients: ["rice"], constraints: { dietary } }).recipe;
 const saved = (dietary: string, ...names: string[]): SavedRecipe => ({
   recipe: checked(dietary, ...names), diets: dietary ? [dietary] : [], servings: 2, savedAt: "2026-12-24T10:00:00.000Z",
 });
@@ -70,8 +70,8 @@ test("what cannot be read is reported and kept, never overwritten", () => {
 
 test("search looks at the title and the ingredients, all words, without plurals and accents", () => {
   const item = saved("", "Jalapeños", "cherry tomatoes");
-  for (const query of ["", "egg", "fried egg", "TOMATO", "tomatoes", "jalapeno", "cher", "rice jalap"]) assert.ok(matches(item, query), query);
-  for (const query of ["beef", "egg beef"]) assert.ok(!matches(item, query), query);
+  for (const query of ["", "fri", "fried rice", "TOMATO", "tomatoes", "jalapeno", "cher", "rice jalap"]) assert.ok(matches(item, query), query);
+  for (const query of ["beef", "fried beef"]) assert.ok(!matches(item, query), query);
 });
 
 test("the export has scaled amounts, all warnings and the limits of the check", () => {
@@ -83,4 +83,27 @@ test("the export has scaled amounts, all warnings and the limits of the check", 
   assert.match(text, /steps and the cook time are still for 2/);
   assert.match(text, /does not replace reading labels/);
   assert.match(exportText([saved("", "rice")], ""), /does not replace reading labels/);
+});
+
+test("two copies of one recipe are joined without losing a diet or a warning", () => {
+  const [a, b] = [saved("vegan", "butter", "peanuts"), saved("nut allergy", "butter", "peanuts")];
+  const joined = joinSaved(a, b);
+  assert.deepEqual(joined.diets, ["vegan", "nut allergy"]);
+  assert.deepEqual(new Set(dietNotes(joined.recipe)), new Set([...dietNotes(a.recipe), ...dietNotes(b.recipe)]));
+  assert.deepEqual(joinSaved(a, a), a);
+});
+
+test("a restriction that could not be checked stays visible on the recipe and in the export", () => {
+  const item = saved("alergie na arašídy", "rice");
+  assert.match(dietNotes(recheck(item.recipe, item.diets)).join(), /"alergie na arašídy" could not be checked/);
+  assert.match(exportText([item], ""), /! .*"alergie na arašídy" could not be checked/);
+});
+
+test("the diets of two tabs are joined, a change in one tab replaces its own", () => {
+  assert.equal(joinDiets("", "vegan"), "vegan");
+  assert.equal(joinDiets("peanut", ""), "peanut");
+  assert.equal(joinDiets("peanut", "Vegan"), "peanut, Vegan");
+  assert.equal(joinDiets("peanut, vegan", "vegan"), "peanut, vegan");
+  assert.equal(joinDiets("peanut", "peanut, vegan"), "peanut, vegan");
+  assert.equal(joinDiets("nut", "peanut"), "nut, peanut"); // not a part of a word
 });

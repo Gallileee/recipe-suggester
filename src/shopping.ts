@@ -88,7 +88,8 @@ interface Amount {
   note: string;
 }
 
-const NUMBER = /^(?:(\d{1,5})\s+)?(\d{1,2})\/(\d{1,2})(?![\d/])|^(\d{1,5}(?:\.\d{1,3}|,\d{1,2})?)(?![\d/]|[.,]\d)/;
+/** "1.500 g" is 1500 g in many countries, so three decimals only count after a zero. */
+const NUMBER = /^(?:(\d{1,5})\s+)?(\d{1,2})\/(\d{1,2})(?![\d/])|^(0\.\d{3}|\d{1,5}(?:[.,]\d{1,2})?)(?![\d/]|[.,]\d)/;
 
 /** The number at the start of an amount, and the text after it. */
 export function leadingNumber(text: string): { value: number; rest: string } | undefined {
@@ -102,7 +103,7 @@ export function leadingNumber(text: string): { value: number; rest: string } | u
   return Number.isFinite(value) && value > 0 ? { value, rest: plain.slice(matched.length) } : undefined;
 }
 
-/** Read an amount that can safely be added to others, or undefined: ranges, "to taste", "2 large", "1,000 g". */
+/** Read an amount that can safely be added to others, or undefined: ranges, "to taste", "2 large", "1,000 g", "1.500 g". */
 export function parseAmount(text: string): Amount | undefined {
   const number = leadingNumber(text);
   if (!number) return undefined;

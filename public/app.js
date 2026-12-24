@@ -1,5 +1,5 @@
 import { dietNotice } from "/diet.js";
-import { exportText, matches, readSaved, recheck, recipeKey, SAVED_KEY, updateSaved } from "/saved.js";
+import { exportText, joinDiets, joinSaved, matches, readSaved, recheck, recipeKey, SAVED_KEY, updateSaved } from "/saved.js";
 import { canScale, MAX_SERVINGS, scaleNotice, scaleRecipe } from "/scale.js";
 import { formatItem, formatShoppingList, shoppingList } from "/shopping.js";
 
@@ -25,7 +25,7 @@ function mark(ingredient) {
 
 function renderNotes(notes) {
   const list = el("ul", "notes");
-  list.setAttribute("aria-label", "Does not match your request");
+  list.setAttribute("aria-label", "Does not match your request or could not be checked");
   for (const note of notes) list.append(el("li", "", note.text));
   return list;
 }
@@ -100,7 +100,24 @@ let shownResults = [];
 let saved = [];
 
 const servingsOf = (key, recipe) => chosenServings.get(key) ?? recipe.servings;
-const shownRecipe = (key, { recipe, diets }) => recheck(scaleRecipe(recipe, servingsOf(key, recipe)), [...diets, currentDiet()]);
+
+/**
+ * The diets and diet warnings of recipes that are or were saved or on the shopping list. This only grows, so whichever
+ * copy of a recipe is shown or stored next cannot know less than an earlier one.
+ */
+const known = new Map();
+
+function learn(key, { recipe, diets }) {
+  const facts = { recipe: { notes: recipe.notes.filter(({ kind }) => kind === "diet") }, diets };
+  known.set(key, known.has(key) ? joinSaved(known.get(key), facts) : facts);
+}
+
+const withKnown = (key, source) => (known.has(key) ? joinSaved(source, known.get(key)) : source);
+
+function shownRecipe(key, source) {
+  const { recipe, diets } = withKnown(key, source);
+  return recheck(scaleRecipe(recipe, servingsOf(key, recipe)), [...diets, currentDiet()]);
+}
 
 /** What to run when servings, the diet or the saved recipes change. The cards stay, so the focus does too. */
 const resultCards = new Map();
@@ -129,8 +146,10 @@ function renderChoice(key, source) {
   box.type = "checkbox";
   box.setAttribute("aria-label", `Add to the shopping list: ${source.recipe.title}`);
   box.addEventListener("change", () => {
-    if (box.checked) chosen.set(key, source);
-    else chosen.delete(key);
+    if (box.checked) {
+      learn(key, source);
+      chosen.set(key, source);
+    } else chosen.delete(key);
     refresh();
   });
   label.append(box, "Add to the shopping list");
@@ -214,6 +233,7 @@ function renderCard(key, source, { heading, collapsed = false }) {
 function render(recipes, diet) {
   const sources = new Map(recipes.map((recipe) => [recipeKey(recipe), { recipe, diets: diet ? [diet] : [] }]));
   for (const [key, source] of sources) {
+    if (known.has(key)) learn(key, source);
     // The same recipe again replaces the old copy: its notes are about this request.
     if (chosen.has(key)) chosen.set(key, source);
   }
@@ -266,13 +286,17 @@ function loadSaved() {
   } catch {
     saved = []; // blocked by the browser; saving says so
   }
-  for (const { recipe, servings } of saved) chosenServings.set(recipeKey(recipe), servings);
+  for (const item of saved) {
+    learn(recipeKey(item.recipe), item);
+    chosenServings.set(recipeKey(item.recipe), item.servings);
+  }
 }
 
 /** Returns false, and says so, when the browser refuses. */
 function changeSaved(change) {
   try {
     saved = updateSaved(localStorage, change);
+    for (const item of saved) learn(recipeKey(item.recipe), item);
     savedUi.error.textContent = "";
     return true;
   } catch {
@@ -282,13 +306,17 @@ function changeSaved(change) {
 }
 
 function add(key, { recipe, diets }) {
-  const item = {
+  const item = withKnown(key, {
     recipe,
     diets: [...new Set([...diets, currentDiet()])].filter(Boolean),
     servings: servingsOf(key, recipe),
     savedAt: new Date().toISOString(),
+  });
+  const save = (items) => {
+    const current = items.find((i) => recipeKey(i.recipe) === key); // saved by another tab
+    return [current ? joinSaved(item, current) : item, ...items.filter((i) => i !== current)];
   };
-  if (!changeSaved((items) => [item, ...items.filter((i) => recipeKey(i.recipe) !== key)])) return;
+  if (!changeSaved(save)) return;
   deleted = deleted.filter((d) => recipeKey(d.item.recipe) !== key);
   renderSaved();
   refresh();
@@ -307,9 +335,17 @@ function remove(key) {
 
 document.getElementById("undo-button").addEventListener("click", () => {
   const back = deleted;
-  const keys = new Set(back.map(({ item }) => recipeKey(item.recipe)));
+  const restore = (items) => {
+    const all = new Map(items.map((item) => [recipeKey(item.recipe), item]));
+    for (const { item } of back) {
+      const key = recipeKey(item.recipe);
+      const old = withKnown(key, item);
+      all.set(key, all.has(key) ? joinSaved(all.get(key), old) : old); // another tab may have saved it again
+    }
+    return [...all.values()].sort(newestFirst);
+  };
   const newestFirst = (a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt);
-  if (!changeSaved((items) => [...items.filter((i) => !keys.has(recipeKey(i.recipe))), ...back.map(({ item }) => item)].sort(newestFirst))) return;
+  if (!changeSaved(restore)) return;
   deleted = [];
   for (const { item, onList } of back) if (onList) chosen.set(recipeKey(item.recipe), item);
   renderSaved();
@@ -360,7 +396,7 @@ savedUi.search.addEventListener("input", renderSaved);
 
 document.getElementById("export").addEventListener("click", () => {
   const link = el("a");
-  link.href = URL.createObjectURL(new Blob([exportText(saved, currentDiet())], { type: "text/plain;charset=utf-8" }));
+  link.href = URL.createObjectURL(new Blob([exportText(saved.map((item) => withKnown(recipeKey(item.recipe), item)), currentDiet())], { type: "text/plain;charset=utf-8" }));
   link.download = "saved-recipes.txt";
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
@@ -398,12 +434,36 @@ function renderDietNotices() {
     : "No dietary restriction is entered above, so you only see warnings for the restrictions a recipe was saved with.";
 }
 
-dietField.addEventListener("input", () => {
+const dietMemory = document.getElementById("diet-memory");
+/** What this tab last saw in the storage. If it is something else, another tab has written it. */
+let storedDiet = "";
+let otherTabs = "";
+
+function recallDiet() {
   try {
-    localStorage.setItem(DIET_KEY, dietField.value);
+    storedDiet = localStorage.getItem(DIET_KEY) ?? "";
+    dietField.value = joinDiets(storedDiet, dietField.value);
   } catch {
-    // The page works without it.
+    // Blocked by the browser; typing a restriction says so.
   }
+}
+
+function rememberDiet() {
+  try {
+    const now = localStorage.getItem(DIET_KEY) ?? "";
+    if (now !== storedDiet) otherTabs = now;
+    const both = joinDiets(otherTabs, dietField.value);
+    localStorage.setItem(DIET_KEY, both);
+    storedDiet = both;
+    dietMemory.textContent = joinDiets(dietField.value, otherTabs) === dietField.value ? ""
+      : `Also remembered from another tab: "${otherTabs}". It is not used here until you reload the page.`;
+  } catch {
+    dietMemory.textContent = "This browser could not remember this restriction. Enter it again after you reload the page.";
+  }
+}
+
+dietField.addEventListener("input", () => {
+  rememberDiet();
   refresh();
 });
 
@@ -463,11 +523,7 @@ form.addEventListener("submit", async (e) => {
   }
 });
 
-try {
-  dietField.value ||= localStorage.getItem(DIET_KEY) ?? "";
-} catch {
-  // Blocked by the browser.
-}
+recallDiet();
 loadSaved();
 renderSaved();
 refresh();

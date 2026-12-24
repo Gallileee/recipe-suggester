@@ -27,7 +27,7 @@
     <label class="full">Ingredients, separated by commas (required)
       <input name="ingredients" required autocomplete="off" placeholder="eggs, rice, spinach, garlic, parmesan">
     </label>
-    <label>Dietary restriction <input name="dietary" maxlength="80" placeholder="vegetarian"></label>
+    <label>Dietary restriction <input name="dietary" maxlength="80" autocomplete="off" placeholder="vegetarian"></label>
     <label>Cuisine <input name="cuisine" maxlength="80" placeholder="italian"></label>
     <label>Max cook time (min) <input name="maxCookTimeMinutes" type="number" min="1" max="1440"></label>
     <label>Servings <input name="servings" type="number" min="1" max="50" placeholder="2"></label>
@@ -36,6 +36,7 @@
       reading labels, above all with an allergy. This browser remembers the restriction, so your saved recipes are
       checked against it as well.
     </p>
+    <p id="diet-memory" class="full error" role="status"></p>
     <button id="submit">Suggest recipes</button>
     <button id="cancel" type="button" class="secondary" hidden>Cancel</button>
   </form>

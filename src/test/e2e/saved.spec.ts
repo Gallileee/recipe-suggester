@@ -4,7 +4,7 @@ import { sampleRecipe } from "../helpers.js";
 import { expect, test } from "./fixtures.js";
 
 const recipe = (title: string, ...ingredients: [name: string, quantity: string][]) => ({
-  ...sampleRecipe, title, ingredients: ingredients.map(([name, quantity]) => ({ name, quantity, inFridge: false })),
+  ...sampleRecipe, title, steps: ["Cook it."], ingredients: ingredients.map(([name, quantity]) => ({ name, quantity, inFridge: false })),
 });
 const cake = recipe("Butter cake", ["butter", "50 g"], ["peanuts", "1 can (400 g)"]);
 const soup = recipe("Tomato soup", ["tomatoes", "400 g"]);
@@ -161,4 +161,82 @@ test("full storage gives an error, broken or hostile data does not break the pag
   await expect(page.getByRole("alert")).toContainText("was not saved");
   await expect(savedCards(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Save recipe: Butter cake" })).toBeVisible();
+});
+
+const results = (page: Page, title: string) => page.locator("#results").getByRole("article").filter({ hasText: title });
+const save = (page: Page) => page.getByRole("button", { name: "Save recipe: Butter cake" }).click();
+const stored = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("recipe-suggester.saved") ?? "[]"));
+
+test("Undo keeps a diet the recipe was asked for after it was deleted", async ({ page, open }) => {
+  await open(answer);
+  await suggest(page);
+  await save(page);
+  await page.getByRole("button", { name: "Delete: Butter cake" }).click();
+  await suggest(page, "peanut");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByLabel("Dietary restriction").fill("");
+  await page.reload();
+  await expect(notes(page, "Butter cake")).toContainText('"peanuts" does not look peanut-free');
+});
+
+test("Undo and saving again join the copy another tab has stored", async ({ page, open, context }) => {
+  await open(answer);
+  await suggest(page);
+  await save(page);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await page.getByRole("button", { name: "Delete: Butter cake" }).click();
+  await suggest(other, "peanut");
+  await save(other);
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect((await stored(page))[0].diets).toEqual(["peanut"]);
+});
+
+test("the result card, the shopping list and saving again know the diets of the saved copy", async ({ page, open }) => {
+  await open(answer);
+  await suggest(page, "peanut");
+  await save(page);
+  await suggest(page);
+  const card = results(page, "Butter cake");
+  await expect(card).toContainText("does not look peanut-free");
+  await card.getByRole("button", { name: "Remove from saved" }).click();
+  await expect(card).toContainText("does not look peanut-free");
+  await card.getByRole("checkbox").check();
+  await save(page);
+  expect((await stored(page))[0].diets).toEqual(["peanut"]);
+  await page.getByRole("button", { name: "Delete: Butter cake" }).click();
+  await page.route("**/api/recipes", (route) => route.fulfill({ json: { recipes: [{ ...soup, notes: [] }], demo: false } }));
+  await page.getByRole("button", { name: "Suggest recipes" }).click();
+  await expect(page.locator("#status")).toHaveText("1 recipe.");
+  await expect(results(page, "Butter cake")).toContainText("does not look peanut-free"); // still on the shopping list
+});
+
+test("two tabs do not make each other forget an allergy", async ({ page, open, context }) => {
+  await open(answer);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await page.getByLabel("Dietary restriction").fill("peanut");
+  await other.getByLabel("Dietary restriction").pressSequentially("vegan");
+  await expect(other.locator("#diet-memory")).toContainText('another tab: "peanut"');
+  await page.reload();
+  await expect(page.getByLabel("Dietary restriction")).toHaveValue("peanut, vegan");
+  await page.getByLabel("Dietary restriction").fill("vegan"); // now it is a choice
+  await page.reload();
+  await expect(page.getByLabel("Dietary restriction")).toHaveValue("vegan");
+});
+
+test("the page says when it cannot remember the diet", async ({ page, open }) => {
+  await open(answer);
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; });
+  await page.getByLabel("Dietary restriction").fill("peanut");
+  await expect(page.locator("#diet-memory")).toContainText("could not remember this restriction");
+});
+
+test("a diet that could not be checked is still reported after a reload", async ({ page, open }) => {
+  await open(answer);
+  await suggest(page, "alergie na arašídy");
+  await save(page);
+  await page.getByLabel("Dietary restriction").fill("");
+  await page.reload();
+  await expect(notes(page, "Butter cake")).toContainText('"alergie na arašídy" could not be checked');
 });

@@ -50,7 +50,8 @@ label.choice { flex-direction: row; align-items: center; gap: 10px; min-height: 
 #saved { margin: 32px 0 24px; }
 #saved > h2 { margin: 0 0 8px; font-size: 24px; line-height: 1.3; scroll-margin-top: 16px; }
 #saved > .hint { margin-bottom: 16px; }
-#saved > p:empty { display: none; }
+#diet-memory { margin: 0; }
+#diet-memory:empty, #saved > p:empty { display: none; }
 #saved-tools { display: flex; gap: 12px; align-items: end; margin-bottom: 12px; }
 #saved-tools label { flex: 1; }
 summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dietNotice, findDietConflicts } from "../diet.js";
+import { dietNotice, dietWarnings, findDietConflicts, uncheckedDiets } from "../diet.js";
 
 const found = (diet: string, ...names: string[]) => findDietConflicts(diet, names).map((c) => c.ingredient);
 const all = (diet: string, ...names: string[]) => assert.deepEqual([...new Set(found(diet, ...names))], names, diet);
@@ -66,4 +66,44 @@ test("the notice says which parts were checked and which were not", () => {
   assert.match(notice("I can't have dairy"), /only: dairy-free\. No warning/);
   for (const diet of ["vegan", "keto", "nuts ok"]) assert.match(notice(diet), /does not replace reading labels/);
   for (const diet of ["vegan", "nut-free, garlic allergy"]) assert.match(notice(diet), /No warning does not mean a recipe is safe/);
+});
+
+test("more names of allergens and of animal products are known", () => {
+  all("egg allergy", "yolks", "yolk", "albumen", "lemon curd", "ladyfingers");
+  all("fish allergy", "nam pla", "nuoc mam", "basa", "barramundi", "branzino", "lox", "whiting");
+  all("shellfish allergy", "belacan", "XO sauce");
+  all("nut allergy", "filberts", "orgeat syrup", "baklava", "macarons", "romesco", "dukkah");
+  all("peanut allergy", "arachis oil", "massaman curry paste", "trail mix");
+  all("gluten-free", "gluten", "vital gluten", "roux", "pie crust", "stuffing", "roti", "chapatis", "bucatini", "pappardelle", "scones", "digestives");
+  all("dairy-free", "asiago", "havarti", "fontina", "taleggio", "comté", "ganache", "white sauce", "caramel");
+  all("vegetarian", "parmesan", "Gruyère", "pecorino romano", "parmigiano reggiano", "gelatin", "jello", "Jell-O", "poultry", "sirloin");
+  none("gluten-free", "gluten-free pie crust");
+  none("vegetarian", "vegetarian parmesan", "vegan parmesan", "cheddar");
+});
+
+const plain = { title: "Rice bowl", ingredients: [{ name: "rice" }], steps: ["Boil the rice."] };
+
+test("the title and the steps are checked as well, once per diet", () => {
+  assert.deepEqual(dietWarnings("nut allergy", { ...plain, title: "Peanut rice" }), ['The title mentions "peanut", so it may not be nut-free.']);
+  assert.deepEqual(dietWarnings("dairy-free", { ...plain, steps: ["Boil the rice.", "Melt the butter. Stir in the cream and butter."] }),
+    ['The steps mention "butter", "cream", so it may not be dairy-free.']);
+  assert.deepEqual(dietWarnings("nut allergy", { ...plain, steps: ["Scatter roasted peanuts, almonds and pesto on top."] }).length, 1);
+  assert.deepEqual(dietWarnings("vegan", plain), []);
+});
+
+test("the steps repeating a listed ingredient add nothing", () => {
+  const recipe = (name: string, step: string) => ({ ...plain, ingredients: [{ name }], steps: [step] });
+  assert.deepEqual(dietWarnings("vegan", recipe("butter", "Melt the butter.")), ['"butter" does not look vegan.']);
+  assert.deepEqual(dietWarnings("vegan", recipe("vegan butter", "Melt the butter.")), []);
+  assert.deepEqual(dietWarnings("vegan", recipe("almond milk", "Warm the almond milk for 2 minutes, then add the milk.")), []);
+  assert.deepEqual(dietWarnings("gluten-free", recipe("cumin", "Toast the cumin until fragrant, then toast it again.")), []);
+  assert.equal(dietWarnings("gluten-free", recipe("cumin", "Serve on toast.")).length, 1);
+  assert.equal(dietWarnings("dairy-free", recipe("rice", "Use dairy-free yogurt, then add butter.")).length, 1);
+});
+
+test("what cannot be checked is named", () => {
+  assert.deepEqual(uncheckedDiets("alergie na arašídy"), ["alergie na arašídy"]);
+  assert.deepEqual(uncheckedDiets("nut-free, garlic allergy"), ["garlic"]);
+  assert.deepEqual(uncheckedDiets("vegan"), []);
+  assert.deepEqual(uncheckedDiets(""), []);
 });

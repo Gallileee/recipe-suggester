@@ -176,7 +176,9 @@ vegetarian, pescatarian, lactose, meat, pork, honey, alcohol, halal and kosher.
   nut-free was checked, "garlic" was not.
 - In doubt it warns, so expect some false alarms. Only exact names like "beef tomato" or "almond milk" are exceptions.
 - Only a part that plainly ends in "ok", "fine" or "allowed" is not treated as a restriction: `vegetarian (eggs ok)`.
-- It does not look at the title, the steps, traces, or what a product is made of.
+- The title and the steps are read too, because a model can forget to list an ingredient. A food found only there is a doubt.
+- A restriction it has no list for, such as another language, is named on the recipe as not checked.
+- It does not know about traces or what a product is made of.
 
 The cook time is the model's own estimate; only the number is compared with your limit.
 
@@ -200,7 +202,7 @@ The page and the CLI run the same code, [src/shopping.ts](src/shopping.ts).
 **−** and **+** on a recipe in the page change its amounts, and the shopping list follows.
 
 - Amounts are always worked out from the original, so going up and down again ends where it started.
-- An amount that is not fully understood is not guessed: `2-3 cloves`, `1 can (400 g)` or "a handful" stay as they are
+- An amount that is not fully understood is not guessed: `2-3 cloves`, `1 can (400 g)`, `1.500 g` or "a handful" stay as they are
   and say "for 2 servings", also in the shopping list.
 - The steps and the cook time are **not** scaled, and the page says so.
 
@@ -214,10 +216,11 @@ text file. The file is for reading and printing; it cannot be imported.
 
 Saving must not make an allergy warning disappear, so:
 
-- a recipe keeps the warnings it had, and the diets it was asked for or saved with are checked again each time it is shown;
+- a recipe keeps the warnings it had, also through delete, undo and saving it again, and the diets it was asked for or saved with are checked again each time it is shown;
 - every recipe on the page, saved or not, is also checked against the dietary restriction in the form while you type.
   That can only add warnings;
-- the restriction is remembered in this browser and is still there after a reload;
+- the restriction is remembered in this browser and is still there after a reload. Restrictions from two tabs are joined,
+  and if the browser cannot store it, the page says so;
 - warnings are visible before you open a saved recipe, and they are in the exported file.
 
 This is the same check as for new answers, with the same limits: see [How answers are checked](#how-answers-are-checked).
@@ -249,7 +252,8 @@ Limits you should know about:
 
 ## Example run
 
-Real run with a Gemini key in `.env` (default model `gemini-3.6-flash`). The first two attempts hit a
+Real run with a Gemini key in `.env` (default model `gemini-3.6-flash`), made before answers were checked: today the
+parmesan would get a note. The first two attempts hit a
 503 "high demand" error, so you can see the
 retry logic at work:
 
