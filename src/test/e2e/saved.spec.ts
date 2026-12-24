@@ -69,10 +69,10 @@ test("servings scale the amounts and the shopping list, keep the warnings and th
   await expect(more).toBeFocused();
   await expect(card).toContainText("serves 4");
   await expect(card).toContainText("butter (100 g)");
-  await expect(card).toContainText("1 can (400 g) (for 2 servings)");
+  await expect(card).toContainText("1 can (400 g), for 2 servings");
   await expect(card).toContainText("The steps and the cook time are still for 2");
   await expect(card).toContainText('"butter" does not look vegan');
-  await expect(page.getByRole("region", { name: "Shopping list" }).getByRole("listitem")).toHaveText(["butter: 100 g", "peanuts: 1 can (400 g) (for 2 servings)"]);
+  await expect(page.getByRole("region", { name: "Shopping list" }).getByRole("listitem")).toHaveText(["butter: 100 g", "peanuts: 1 can (400 g), for 2 servings"]);
 
   await card.getByRole("button", { name: "Save recipe" }).click();
   await page.reload();

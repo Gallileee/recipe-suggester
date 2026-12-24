@@ -472,6 +472,8 @@ loadSaved();
 renderSaved();
 refresh();
 
+window.addEventListener("pageshow", refresh); // a browser may put back what was typed
+
 fetch("/api/status")
   .then((res) => res.json())
   .then(({ mode }) => {

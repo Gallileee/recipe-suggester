@@ -50,7 +50,7 @@ export function scaleRecipe(recipe: CheckedRecipe, servings: number): CheckedRec
     servings,
     ingredients: recipe.ingredients.map((i) => ({
       ...i,
-      quantity: scaleQuantity(i.quantity, servings / recipe.servings) ?? `${i.quantity} (for ${people})`.trim(),
+      quantity: scaleQuantity(i.quantity, servings / recipe.servings) ?? [i.quantity.trim(), `for ${people}`].filter(Boolean).join(", "),
     })),
     notes: recipe.notes.filter(({ kind }) => kind !== "servings"),
   };

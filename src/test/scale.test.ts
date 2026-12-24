@@ -49,7 +49,7 @@ test("scaling keeps every warning except the one it settles, and never changes t
   assert.equal(scaled.servings, 4);
   assert.deepEqual(scaled.notes.map((n) => n.kind), ["time", "diet", "fridge"]);
   assert.deepEqual(scaled.ingredients.map((i) => i.name), ["butter", "tomatoes"]);
-  assert.deepEqual(shoppingList([scaled]).buy.map((i) => i.amount), ["100 g", "1 can (400 g) (for 2 servings)"]);
+  assert.deepEqual(shoppingList([scaled]).buy.map((i) => i.amount), ["100 g", "1 can (400 g), for 2 servings"]);
   assert.deepEqual(recipe, before);
   assert.equal(scaleRecipe(recipe, 2), recipe);
 });
