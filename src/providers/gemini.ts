@@ -4,6 +4,15 @@ import { MAX_OUTPUT_TOKENS, ProviderError, type GenerateRequest, type Provider }
 // gemini-3.8-flash is newer but was often overloaded (503) on the free tier; 3.6 is the reliable default.
 export const GEMINI_DEFAULT_MODEL = "gemini-3.6-flash";
 
+/** Google sends the waiting time as `error.details: [{ "@type": ".../google.rpc.RetryInfo", retryDelay: "34.07s" }]`. */
+function readRetryInfo(body: any): number | undefined {
+  const details: unknown = body?.error?.details;
+  if (!Array.isArray(details)) return undefined;
+  const info = details.find((d) => typeof d?.["@type"] === "string" && d["@type"].endsWith("/google.rpc.RetryInfo"));
+  const seconds = /^(\d{1,12}(?:\.\d{1,9})?)s$/.exec(String(info?.retryDelay))?.[1];
+  return seconds === undefined ? undefined : Math.ceil(Number(seconds) * 1000);
+}
+
 /** Google Gemini API (generateContent) with JSON output constrained by a JSON Schema. */
 export function createGeminiProvider(apiKey: string): Provider {
   const model = process.env.GEMINI_MODEL ?? GEMINI_DEFAULT_MODEL;
@@ -28,6 +37,7 @@ export function createGeminiProvider(apiKey: string): Provider {
             },
           },
           req.signal,
+          readRetryInfo,
         );
       } catch (err) {
         // Gemini reports a bad key as 400 "API key not valid"; treat it like a 401 elsewhere.

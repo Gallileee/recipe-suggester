@@ -247,6 +247,11 @@ export function findDietConflicts(diet: string, ingredients: string[]): DietConf
   });
 }
 
+/** The conflicts in words for the user, one per ingredient and diet. */
+export function dietWarnings(diet: string, ingredients: string[]): string[] {
+  return findDietConflicts(diet, ingredients).map(({ ingredient, label, sure }) => `"${ingredient}" ${sure ? "does not look" : "may not be"} ${label}.`);
+}
+
 const quoted = (texts: string[]) => texts.map((text) => `"${text}"`).join(", ");
 
 /** What the diet check did and did not do. Shown with every answer to a request with a diet. */

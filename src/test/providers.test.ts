@@ -98,6 +98,24 @@ test("every provider passes Retry-After on", async () => {
   }
 });
 
+test("Gemini's waiting time is read from the error body", async () => {
+  const wait = async (details: unknown, headers: Record<string, string> = {}) => {
+    stubFetch(429, { error: { message: "quota", status: "RESOURCE_EXHAUSTED", details } }, headers);
+    const err = await createGeminiProvider("k").generate(request).then(() => assert.fail("no error"), (e: unknown) => e);
+    assert.ok(err instanceof ProviderError && err.transient);
+    return err.retryAfterMs;
+  };
+  const info = (retryDelay: unknown) => ({ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay });
+  assert.equal(await wait([{ "@type": "type.googleapis.com/google.rpc.QuotaFailure" }, info("34s")]), 34_000);
+  assert.equal(await wait([info("34.074824224s")]), 34_075);
+  assert.equal(await wait([info("5s")], { "Retry-After": "20" }), 20_000); // the longer one, never too early
+  assert.equal(await wait([info("20s")], { "Retry-After": "5" }), 20_000);
+  for (const details of [undefined, null, "34s", {}, [null], [info(34)], [info("-5s")], [info("soon")], [info("1e9s")], [{ "@type": "other", retryDelay: "3s" }]]) {
+    assert.equal(await wait(details), undefined, JSON.stringify(details));
+  }
+  assert.equal(await wait([], { "Retry-After": "7" }), 7000);
+});
+
 test("aborting the signal aborts every provider's HTTP request", async () => {
   for (const provider of [createOpenAIProvider("k"), createGeminiProvider("k"), anthropic()]) {
     let aborted = false;

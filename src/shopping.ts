@@ -17,16 +17,18 @@ export interface ShoppingList {
 
 // ---------- Units ----------
 
-const rounded = (value: number) => String(Math.round(value * 100) / 100);
+export const rounded = (value: number) => String(Math.round(value * 100) / 100);
 const upTo = (limit: number, small: string, big: string) => (n: number) =>
   n >= limit ? `${rounded(n / limit)} ${big}` : `${rounded(n)} ${small}`;
 
 /** Units in one family are added together. Everything is counted in the family's smallest unit. */
-interface Family {
+export interface Family {
   units: Record<string, number>;
   format: (total: number) => string;
   /** Chopping changes how much fits in a cup, but not what 200 g or 2 pieces are. */
   keepsPreparation?: boolean;
+  /** Fractions of the smallest unit cannot be weighed or measured. */
+  metric?: boolean;
 }
 
 const counted = (one: string, many: string, ...aliases: string[]): Family => ({
@@ -34,15 +36,16 @@ const counted = (one: string, many: string, ...aliases: string[]): Family => ({
   format: (n) => `${rounded(n)} ${n > 1 ? many : one}`,
 });
 
-const PIECES: Family = { units: { pc: 1, pcs: 1, piece: 1, pieces: 1 }, format: rounded };
+export const PIECES: Family = { units: { pc: 1, pcs: 1, piece: 1, pieces: 1 }, format: rounded };
 
 const FAMILIES: Family[] = [
   PIECES,
-  { units: { g: 1, gram: 1, grams: 1, kg: 1000, kilogram: 1000, kilograms: 1000 }, format: upTo(1000, "g", "kg") },
+  { units: { g: 1, gram: 1, grams: 1, kg: 1000, kilogram: 1000, kilograms: 1000 }, format: upTo(1000, "g", "kg"), metric: true },
   { units: { oz: 1, ounce: 1, ounces: 1, lb: 16, lbs: 16, pound: 16, pounds: 16 }, format: upTo(16, "oz", "lb") },
   {
     units: { ml: 1, milliliter: 1, milliliters: 1, millilitre: 1, millilitres: 1, cl: 10, dl: 100, l: 1000, liter: 1000, liters: 1000, litre: 1000, litres: 1000 },
     format: upTo(1000, "ml", "l"),
+    metric: true,
     keepsPreparation: true,
   },
   {
@@ -76,7 +79,7 @@ const PREPARATION = new Set(["finely", "roughly", "thinly", "freshly", "and", "c
 const STATE = new Set(["cooked", "uncooked", "raw", "dry", "dried", "fresh", "frozen", "canned", "drained", "melted", "softened"]);
 
 /** Said twice, these still mean the same. "A can" twice does not. */
-const VAGUE = /^(?:to taste|as needed|as required|for (?:serving|garnish|frying)|optional|some)$/i;
+export const VAGUE = /^(?:to taste|as needed|as required|for (?:serving|garnish|frying)|optional|some)$/i;
 
 interface Amount {
   value: number;
@@ -87,19 +90,24 @@ interface Amount {
 
 const NUMBER = /^(?:(\d{1,5})\s+)?(\d{1,2})\/(\d{1,2})(?![\d/])|^(\d{1,5}(?:\.\d{1,3}|,\d{1,2})?)(?![\d/]|[.,]\d)/;
 
-/** Read an amount that can safely be added to others, or undefined: ranges, "to taste", "2 large", "1,000 g". */
-export function parseAmount(text: string): Amount | undefined {
+/** The number at the start of an amount, and the text after it. */
+export function leadingNumber(text: string): { value: number; rest: string } | undefined {
   const plain = text
     .replace(/[¼-¾⅐-⅞]/g, (char) => ` ${char.normalize("NFKC").replace("\u2044", "/")}`)
-    .trim()
-    .toLowerCase();
+    .trim();
   const number = NUMBER.exec(plain);
   if (!number) return undefined;
   const [matched, whole, top, bottom, decimal] = number;
   const value = decimal ? Number(decimal.replace(",", ".")) : Number(whole ?? 0) + Number(top) / Number(bottom);
-  if (!Number.isFinite(value) || value <= 0) return undefined;
+  return Number.isFinite(value) && value > 0 ? { value, rest: plain.slice(matched.length) } : undefined;
+}
 
-  const rest = /^\s*(\p{L}+)?\.?\s*(?:,\s*([^()]+)|\(([^()]+)\))?$/u.exec(plain.slice(matched.length));
+/** Read an amount that can safely be added to others, or undefined: ranges, "to taste", "2 large", "1,000 g". */
+export function parseAmount(text: string): Amount | undefined {
+  const number = leadingNumber(text);
+  if (!number) return undefined;
+  const { value } = number;
+  const rest = /^\s*(\p{L}+)?\.?\s*(?:,\s*([^()]+)|\(([^()]+)\))?$/u.exec(number.rest.toLowerCase());
   if (!rest) return undefined;
   const unit = rest[1];
   const family = unit ? FAMILIES.find(({ units }) => Object.hasOwn(units, unit)) : PIECES;

@@ -1,4 +1,4 @@
-import { findDietConflicts } from "./diet.js";
+import { dietWarnings, findDietConflicts } from "./diet.js";
 import { ingredientKey, isListed } from "./ingredients.js";
 import { DEFAULT_SERVINGS, type Recipe, type RecipeRequest } from "./recipes.js";
 
@@ -50,8 +50,10 @@ export function checkRecipe(recipe: Recipe, { ingredients: listed, constraints }
   }
 
   let dietRisk: CheckResult["dietRisk"] = 0;
-  for (const { ingredient, food, label, sure } of findDietConflicts(constraints.dietary ?? "", recipe.ingredients.map((i) => i.name))) {
-    notes.push({ kind: "diet", text: `"${ingredient}" ${sure ? "does not look" : "may not be"} ${label}.` });
+  const diet = constraints.dietary ?? "";
+  const names = recipe.ingredients.map((i) => i.name);
+  notes.push(...dietWarnings(diet, names).map((text): Note => ({ kind: "diet", text })));
+  for (const { food, label, sure } of findDietConflicts(diet, names)) {
     if (!sure) {
       dietRisk ||= 1; // a doubt is worth a note, not another paid call
       continue;
