@@ -1,5 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import type Anthropic from "@anthropic-ai/sdk";
 import type { ZodType } from "zod";
 import { isTransientStatus, MAX_OUTPUT_TOKENS, parseRetryAfter, ProviderError, type GenerateRequest, type Provider } from "./types.js";
 
@@ -8,13 +7,19 @@ export const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5";
 /** Claude via the official Anthropic SDK, with structured outputs validated against a zod schema. */
 export function createAnthropicProvider(schema: ZodType, client?: Anthropic): Provider {
   const model = process.env.ANTHROPIC_MODEL ?? ANTHROPIC_DEFAULT_MODEL;
-  // SDK-level retries are disabled so that our own retry loop is the single, visible policy.
-  const api = client ?? new Anthropic({ maxRetries: 0, timeout: 120_000 });
+  let api = client;
 
   return {
     name: "anthropic",
     model,
     async generate(req: GenerateRequest) {
+      // Loaded with the first question: the SDK takes longer to load than the rest of the app, and nothing else needs it.
+      const [{ default: Anthropic }, { zodOutputFormat }] = await Promise.all([
+        import("@anthropic-ai/sdk"),
+        import("@anthropic-ai/sdk/helpers/zod"),
+      ]);
+      // SDK-level retries are disabled so that our own retry loop is the single, visible policy.
+      api ??= new Anthropic({ maxRetries: 0, timeout: 120_000 });
       let response;
       try {
         response = await api.beta.messages.parse(
@@ -32,7 +37,7 @@ export function createAnthropicProvider(schema: ZodType, client?: Anthropic): Pr
           { signal: req.signal },
         );
       } catch (err) {
-        throw toProviderError(err);
+        throw toProviderError(err, Anthropic);
       }
 
       if (response.stop_reason === "refusal") {
@@ -49,11 +54,11 @@ export function createAnthropicProvider(schema: ZodType, client?: Anthropic): Pr
   };
 }
 
-function toProviderError(err: unknown): ProviderError {
-  if (err instanceof Anthropic.APIConnectionError) {
+function toProviderError(err: unknown, sdk: typeof Anthropic): ProviderError {
+  if (err instanceof sdk.APIConnectionError) {
     return new ProviderError(`anthropic: network error (${err.message})`, true); // includes timeouts
   }
-  if (err instanceof Anthropic.APIError && err.status !== undefined) {
+  if (err instanceof sdk.APIError && err.status !== undefined) {
     return new ProviderError(
       `anthropic API error ${err.status}: ${err.message}`,
       isTransientStatus(err.status),

@@ -184,3 +184,18 @@ test("demo recipes pass the same validation, are labelled, and never use the net
   const have = recipes.flatMap((r) => r.ingredients.filter((i) => i.inFridge).map((i) => i.name));
   assert.deepEqual(have, ["cooked rice", "eggs", "tomatoes", "eggs", "cheese"]);
 });
+
+test("Claude is asked with the key from the environment, once per call", async (t) => {
+  const before = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = "test-key";
+  t.after(() => {
+    if (before === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = before;
+  });
+  const provider = createProvider(ResponseSchema);
+
+  const calls = stubFetch(529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } });
+  await assert.rejects(provider.generate(request), failsWith(true, 529));
+  assert.equal(calls.length, 1); // the SDK does not retry on its own
+  assert.equal(calls[0].headers.get("authorization"), "Bearer test-key");
+});
