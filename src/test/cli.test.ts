@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -68,5 +70,18 @@ test("the web server refuses settings it cannot use", () => {
     const { status, stderr } = run("server.js", ["--demo"], env);
     assert.equal(status, 1);
     assert.match(stderr, /must be a whole number/);
+  }
+});
+
+test("the Anthropic SDK is not loaded for a run that does not ask Claude", () => {
+  const dir = mkdtempSync(join(tmpdir(), "recipes-"));
+  try {
+    // Node writes the address of every loaded module here.
+    assert.equal(run("cli.js", ["--demo", "eggs"], { NODE_V8_COVERAGE: dir }).status, 0);
+    const loaded = readdirSync(dir).map((file) => readFileSync(join(dir, file), "utf8")).join();
+    assert.match(loaded, /providers\/anthropic\.js/);
+    assert.doesNotMatch(loaded, /@anthropic-ai\/sdk/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
