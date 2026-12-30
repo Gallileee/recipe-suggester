@@ -239,10 +239,12 @@ it in this or another browser. The file never leaves your computer.
   unreadable, then you add them or replace the ones you have.
 - A recipe you already have is not doubled. It keeps its servings and gets the diets and warnings of both copies, also
   when you replace, so an import cannot remove an allergy warning from it.
-- **Undo** puts everything back. If you have searched since the import, or a recipe has changed, recipes you already had
-  keep the diets they have now, because the search may have asked for one of them.
-- A damaged file, another app's file, one from a newer version, one over 10 MB or one with more than 1000 recipes is
-  refused with the reason. Single entries that cannot be read are left out and counted.
+- **Undo** puts everything back. An imported recipe that was changed or saved again by hand since then stays. If you
+  have searched since the import, recipes you already had keep the diets they have now, because the search may have
+  asked for one of them.
+- A damaged file, another app's file, one from a newer version or one over 20 MB is refused with
+  the reason. Single entries that cannot be read are left out and counted.
+- Adding stops at 1000 recipes in total. Restoring into an empty browser and replacing have no such limit.
 - The dietary restriction in the form is not part of a backup, so somebody else's file cannot change yours. In a new
   browser, enter it again.
 - A backup is not encrypted or signed. Whoever edits the file can remove warnings from it; the diets that are still in

@@ -478,7 +478,11 @@ function compareAgain() {
   refresh();
 }
 savedUi.compare.addEventListener("change", compareAgain);
-ingredientsField.addEventListener("input", () => { if (savedUi.compare.checked) compareAgain(); });
+let typing;
+ingredientsField.addEventListener("input", () => {
+  clearTimeout(typing);
+  if (savedUi.compare.checked) typing = setTimeout(compareAgain, 200); // too slow for every key with a long list
+});
 
 // ---------- Files ----------
 
@@ -518,7 +522,7 @@ importUi.file.addEventListener("change", async () => {
   importUi.file.value = ""; // so that choosing the same file again is a change
   if (!file) return;
   latestFile = file;
-  pending = undefined;
+  closeImport(); // the buttons belong to the file before
   savedUi.error.textContent = "";
   try {
     if (file.size > BACKUP_LIMITS.bytes) throw new BackupError(`This file is too large. A backup can have up to ${BACKUP_LIMITS.bytes / 1e6} MB.`);
@@ -544,15 +548,18 @@ function renderImport() {
   const { items, repeated, unreadable } = pending;
   const { added, kept, removed } = importInto(saved, items, true);
   const updated = kept.filter(({ before, after }) => after.diets.length > before.diets.length || after.recipe.notes.length > before.recipe.notes.length).length;
+  const total = saved.length + added.length;
+  const tooMany = added.length > 0 && saved.length > 0 && total > BACKUP_LIMITS.total;
   importUi.title.textContent = `Import ${pending.name}`;
   importUi.text.replaceChildren(...[
     `${count(items.length)} in the file: ${added.length} new, ${kept.length} already saved.`,
     updated > 0 ? `${count(updated)} you already have will also get the diets and warnings from the file.` : "",
     repeated > 0 ? `${count(repeated)} listed more than once will be added once.` : "",
     unreadable > 0 ? `${count(unreadable)} could not be read and will be left out.` : "",
+    tooMany ? `They cannot be added: that would make ${total} recipes, more than ${BACKUP_LIMITS.total}.` : "",
     removed.length > 0 ? `Replacing removes ${count(removed.length)} you have saved that ${removed.length === 1 ? "is" : "are"} not in the file.` : "",
   ].filter(Boolean).map((line) => el("li", "", line)));
-  importUi.add.hidden = added.length === 0 && updated === 0;
+  importUi.add.hidden = tooMany || (added.length === 0 && updated === 0);
   importUi.add.textContent = added.length > 0 ? `Add ${count(added.length)}` : `Update ${count(updated)}`;
   importUi.replace.hidden = removed.length === 0;
 }

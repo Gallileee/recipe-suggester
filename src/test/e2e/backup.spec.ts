@@ -114,7 +114,7 @@ test("a bad, foreign, huge or hostile file changes nothing", async ({ page, open
   const alert = page.getByRole("alert");
   for (const [text, message] of [
     ["{broken", "damaged"], ['{"recipes":[]}', "not a backup"], [backup(), "no recipes in this backup"], [backup({ a: 1 }), "None of the recipes"],
-    [" ".repeat(10_000_001), "too large"], ["Saved recipes\n", "only for reading"],
+    [" ".repeat(20_000_001), "too large"], ["Saved recipes\n", "only for reading"],
   ]) {
     await choose(page, text);
     await expect(alert).toContainText(message);
@@ -150,6 +150,63 @@ test("a full storage keeps the old recipes and the file, another tab is taken in
   await expect(titles(page)).toHaveCount(2);
   await page.getByRole("button", { name: "Add 1 recipe" }).click(); // the file is still there to try again
   await expect(titles(page)).toHaveCount(3);
+});
+
+test("adding stops at a total, replacing and restoring do not", async ({ page, open }) => {
+  await open(answer);
+  const many = (name: string, n: number) => backup(...Array.from({ length: n }, (_, i) => item(`${name} ${i}`)));
+  await choose(page, many("Soup", 1200)); // a restore into an empty browser
+  await page.getByRole("button", { name: "Add 1200 recipes" }).click();
+  await expect(page.getByRole("link", { name: "Saved recipes (1200)" })).toBeVisible();
+  await choose(page, many("Cake", 2));
+  await expect(panel(page)).toContainText("more than 1000");
+  await expect(page.getByRole("button", { name: "Add 2 recipes" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Replace my recipes" })).toBeVisible();
+});
+
+test("Undo leaves a recipe that another tab has saved again", async ({ page, open, context }) => {
+  await open(answer);
+  await choose(page, backup(item("Butter cake", ["butter", "peanuts"])));
+  await page.getByRole("button", { name: "Add 1 recipe" }).click();
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await other.getByLabel("Ingredients, separated by commas").fill("rice");
+  await other.getByRole("button", { name: "Suggest recipes" }).click();
+  await other.getByRole("button", { name: "Delete: Butter cake" }).click();
+  await other.getByLabel("Dietary restriction").fill("nut allergy");
+  await other.getByRole("button", { name: "Save recipe: Butter cake" }).click();
+  await expect(region(page)).toContainText("does not look nut-free");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator("#undo")).toBeHidden();
+  expect((await stored(page)).map((i: { diets: string[] }) => i.diets)).toEqual([["nut allergy"]]);
+});
+
+test("the old import cannot be used while another file is read", async ({ page, open }) => {
+  await open(answer);
+  await choose(page, backup(item("Fried rice")));
+  await expect(panel(page)).toBeVisible();
+  await page.evaluate(() => { File.prototype.text = () => new Promise(() => {}); });
+  await choose(page, backup(item("Lentil soup")));
+  await expect(panel(page)).toBeHidden();
+});
+
+test("typing ingredients compares once, after a pause", async ({ page, open }) => {
+  await open(answer);
+  await store(page, item("Fried rice"));
+  await page.getByLabel("Compare with the ingredients above").check();
+  await page.clock.install();
+  await page.evaluate(() => {
+    const seen = window as unknown as { renders: number };
+    seen.renders = 0;
+    new MutationObserver(() => { seen.renders++; }).observe(document.getElementById("saved-list")!, { childList: true });
+  });
+  const renders = () => page.evaluate(() => (window as unknown as { renders: number }).renders);
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.getByLabel("Ingredients, separated by commas").pressSequentially("rice");
+  expect(await renders()).toBe(0);
+  await page.clock.runFor(200);
+  await expect(region(page)).toContainText("1 of 1 recipe has nothing missing");
+  expect(await renders()).toBe(1);
 });
 
 test("a long list is shown in portions, and all of it can be searched", async ({ page, open }) => {

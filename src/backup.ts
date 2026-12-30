@@ -6,8 +6,11 @@ import { isSaved, joinSaved, recipeKey, type SavedRecipe } from "./saved.js";
 const APP = "recipe-suggester";
 const VERSION = 1;
 
-/** Far above what people save by hand, low enough that a bad file cannot make the page unusable each time it opens. */
-export const BACKUP_LIMITS = { bytes: 10_000_000, recipes: 1000, recipeLength: 50_000, listLength: 200 };
+/**
+ * Every backup this app writes must fit. `bytes` is above a full localStorage (5 Mi characters of up to 3 bytes), and
+ * the limits of one recipe are above the longest answer. `total` only stops adding to a list, never restoring one.
+ */
+export const BACKUP_LIMITS = { bytes: 20_000_000, total: 1000, recipeLength: 500_000, listLength: 5000 };
 
 /** Its message is written for the person who chose the file. */
 export class BackupError extends Error {}
@@ -66,9 +69,6 @@ export function readBackup(text: string): Backup {
     throw new BackupError("This file is not a backup of saved recipes.");
   }
   if ((version as number) > VERSION) throw new BackupError("This backup was made by a newer version of the app.");
-  if (recipes.length > BACKUP_LIMITS.recipes) {
-    throw new BackupError(`This backup has ${recipes.length} recipes. At most ${BACKUP_LIMITS.recipes} can be imported.`);
-  }
 
   const items = new Map<string, SavedRecipe>();
   let repeated = 0;
@@ -126,15 +126,19 @@ export function importInto(current: SavedRecipe[], imported: SavedRecipe[], repl
 }
 
 /**
- * Take an import back. `current` may have changed since: a recipe that is no longer as the import left it has learned
- * something new, so it stays, and one that was saved again is joined with the old copy.
+ * Take an import back. `current` may have changed since: a recipe that is no longer as the import left it was changed
+ * or saved by hand, so it stays, and a removed one that was saved again is joined with the old copy.
  */
 export function undoImport(current: SavedRecipe[], { added, kept, removed }: Omit<ImportResult, "items">): SavedRecipe[] {
   const all = new Map(current.map((item) => [recipeKey(item.recipe), item]));
-  for (const { recipe } of added) all.delete(recipeKey(recipe));
+  const untouched = (key: string, left: SavedRecipe) => JSON.stringify(all.get(key)) === JSON.stringify(left);
+  for (const item of added) {
+    const key = recipeKey(item.recipe);
+    if (untouched(key, item)) all.delete(key);
+  }
   for (const { before, after } of kept) {
     const key = recipeKey(before.recipe);
-    if (JSON.stringify(all.get(key)) === JSON.stringify(after)) all.set(key, before);
+    if (untouched(key, after)) all.set(key, before);
   }
   for (const old of removed) {
     const key = recipeKey(old.recipe);

@@ -25,7 +25,7 @@ test("a file that is not a backup is refused with a reason", () => {
     ["", /damaged/], ['{"app":"recipe-suggester","vers', /damaged/], ["Saved recipes\nIngredient names", /only for reading/],
     ["null", /not a backup/], ["[]", /not a backup/], ['"text"', /not a backup/], ['{"recipes":[]}', /not a backup/],
     [file({}), /not a backup/], [file([], { version: "1" }), /not a backup/], [file([], { version: 2 }), /newer version/],
-    [file(Array(BACKUP_LIMITS.recipes + 1).fill(0)), /1001 recipes/], ["[".repeat(200_000), /damaged/],
+    ["[".repeat(200_000), /damaged/],
   ];
   for (const [text, message] of cases) {
     assert.throws(() => readBackup(text), (err) => err instanceof BackupError && message.test(err.message), text.slice(0, 60));
@@ -78,6 +78,19 @@ test("undo gives back what was there, for adding and for replacing", () => {
     const result = importInto(current, [saved("Soup", { diets: ["nut-free"] }), saved("Cake")], replace);
     assert.deepEqual(undoImport(result.items, result), current, `replace: ${replace}`);
   }
+});
+
+test("every backup the app can write can be read, also a large one with many diets", () => {
+  const many = Array.from({ length: 3000 }, (_, i) => saved(`Soup ${i}`));
+  many[0].diets = Array.from({ length: 400 }, (_, i) => `diet ${i}`);
+  assert.deepEqual(readBackup(backupText(many)), { items: many, repeated: 0, unreadable: 0 });
+  assert.ok(BACKUP_LIMITS.bytes > 3 * 5 * 1024 * 1024, "a full localStorage of 3-byte characters fits");
+});
+
+test("undo leaves an imported recipe that was saved again by hand", () => {
+  const result = importInto([], [saved("Soup"), saved("Cake")], false);
+  const again = saved("Soup", { diets: ["nut allergy"], day: 5 });
+  assert.deepEqual(undoImport([again, result.added[1]], result), [again]);
 });
 
 test("undo keeps what happened after the import", () => {
