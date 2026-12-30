@@ -94,17 +94,17 @@ test("replacing can be undone, with the shopping list, and after deleting someth
   await expect(page.getByRole("region", { name: "Shopping list" })).toContainText("flour: 100 g");
 });
 
-test("a search between the import and Undo is not forgotten", async ({ page, open }) => {
+for (const diet of ["vegan", "nut-free"]) test(`a search for ${diet} between the import and Undo is not forgotten`, async ({ page, open }) => {
   await open(answer);
   await store(page, { ...item("Butter cake", ["butter", "peanuts"]) });
   await choose(page, backup({ ...item("Butter cake", ["butter", "peanuts"]), diets: ["nut-free"] }));
   await page.getByRole("button", { name: "Update 1 recipe" }).click();
   await page.getByLabel("Ingredients, separated by commas").fill("rice");
-  await page.getByLabel("Dietary restriction").fill("vegan");
+  await page.getByLabel("Dietary restriction").fill(diet);
   await page.getByRole("button", { name: "Suggest recipes" }).click();
   await expect(page.locator("#status")).toHaveText("2 recipes.");
   await page.getByRole("button", { name: "Undo" }).click();
-  expect((await stored(page))[0].diets).toContain("vegan");
+  expect((await stored(page))[0].diets).toContain(diet);
 });
 
 test("a bad, foreign, huge or hostile file changes nothing", async ({ page, open }) => {

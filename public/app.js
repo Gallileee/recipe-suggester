@@ -364,9 +364,10 @@ const latest = (item) => withKnown(recipeKey(item.recipe), item);
 
 document.getElementById("undo-button").addEventListener("click", () => {
   const step = undoSteps.at(-1);
-  const { added = [], kept = [] } = step.result ?? {};
+  const added = step.result?.added ?? [];
+  const kept = (step.result?.kept ?? []).map(({ before, after }) => ({ before: step.searched ? latest(before) : before, after }));
   const removed = step.removed.map(({ item }) => latest(item));
-  // The diets of the wrong file go too, unless a search has asked for one of them in the meantime.
+  // The diets of the wrong file go too, unless there was a search since: it may have asked for one of them.
   const facts = new Map(known);
   if (step.known && !step.searched) {
     for (const [key, before] of step.known) {
