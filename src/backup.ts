@@ -6,8 +6,8 @@ import { isSaved, joinSaved, recipeKey, type SavedRecipe } from "./saved.js";
 const APP = "recipe-suggester";
 const VERSION = 1;
 
-/** Far above what people save by hand, low enough that a bad file cannot freeze the page each time it opens. */
-export const BACKUP_LIMITS = { bytes: 5_000_000, recipes: 1000, recipeLength: 50_000, listLength: 200 };
+/** Far above what people save by hand, low enough that a bad file cannot make the page unusable each time it opens. */
+export const BACKUP_LIMITS = { bytes: 10_000_000, recipes: 1000, recipeLength: 50_000, listLength: 200 };
 
 /** Its message is written for the person who chose the file. */
 export class BackupError extends Error {}

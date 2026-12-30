@@ -114,7 +114,7 @@ test("a bad, foreign, huge or hostile file changes nothing", async ({ page, open
   const alert = page.getByRole("alert");
   for (const [text, message] of [
     ["{broken", "damaged"], ['{"recipes":[]}', "not a backup"], [backup(), "no recipes in this backup"], [backup({ a: 1 }), "None of the recipes"],
-    [" ".repeat(5_000_001), "too large"], ["Saved recipes\n", "only for reading"],
+    [" ".repeat(10_000_001), "too large"], ["Saved recipes\n", "only for reading"],
   ]) {
     await choose(page, text);
     await expect(alert).toContainText(message);
@@ -127,7 +127,7 @@ test("a bad, foreign, huge or hostile file changes nothing", async ({ page, open
   await choose(page, backup(item(html)), `${html}.json`);
   await expect(alert).toBeHidden();
   await page.getByRole("button", { name: "Add 1 recipe" }).click();
-  await expect(titles(page).first()).toHaveText(html);
+  await expect(titles(page).last()).toHaveText(html);
   await expect(page.locator("img")).toHaveCount(0);
 });
 
@@ -152,6 +152,19 @@ test("a full storage keeps the old recipes and the file, another tab is taken in
   await expect(titles(page)).toHaveCount(3);
 });
 
+test("a long list is shown in portions, and all of it can be searched", async ({ page, open }) => {
+  await open(answer);
+  await choose(page, backup(...Array.from({ length: 60 }, (_, i) => item(`Recipe no. ${i + 1}`))));
+  await page.getByRole("button", { name: "Add 60 recipes" }).click();
+  await expect(titles(page)).toHaveCount(50);
+  await page.getByRole("button", { name: "Show more (10 left)" }).click();
+  await expect(titles(page)).toHaveCount(60);
+  await expect(region(page).getByRole("article").nth(50).locator("summary")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Show more" })).toBeHidden();
+  await page.getByLabel("Search by title or ingredient").fill("recipe");
+  await expect(titles(page)).toHaveCount(50);
+});
+
 test("saved recipes are compared with today's ingredients, without a request and without changing them", async ({ page, open }) => {
   await open(answer);
   await store(page, item("Pancakes", ["flour", "milk"]), item("Fried rice", ["cooked rice", "eggs"]), item("Omelette", ["eggs"]));
@@ -164,7 +177,7 @@ test("saved recipes are compared with today's ingredients, without a request and
 
   await page.getByLabel("Ingredients, separated by commas").fill("rice, egg");
   await expect(titles(page)).toHaveText(["Omelette", "Fried rice", "Pancakes"]);
-  await expect(region(page)).toContainText("2 of 3 recipes have nothing missing.");
+  await expect(region(page)).toContainText("2 of 3 recipes have nothing missing, but in 1 of them there is something to check.");
   const rice = region(page).getByRole("article").filter({ hasText: "Fried rice" });
   await expect(rice).toContainText("no missing ingredients, 1 to check");
   await rice.getByRole("checkbox").check();

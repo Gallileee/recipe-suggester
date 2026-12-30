@@ -284,6 +284,7 @@ const savedUi = {
   files: document.getElementById("saved-files"),
   search: document.getElementById("saved-search"),
   list: document.getElementById("saved-list"),
+  more: document.getElementById("saved-more"),
   diet: document.getElementById("saved-diet"),
   error: document.getElementById("saved-error"),
   undo: document.getElementById("undo"),
@@ -404,6 +405,10 @@ function renderUndo() {
   savedUi.undoText.textContent = undoSteps.length === 0 ? "" : undoText(undoSteps.at(-1));
 }
 
+/** Cards are the slow part of a long list, so an imported collection is shown in portions. */
+const PORTION = 50;
+let portion = PORTION;
+
 function renderSaved() {
   // Deleted here or in another tab: no card is left to untick it on.
   for (const key of chosen.keys()) if (!shownResults.includes(key) && !isSaved(key)) chosen.delete(key);
@@ -411,15 +416,18 @@ function renderSaved() {
   let found = saved.filter((item) => matches(item, query));
   const listed = comparedWith();
   let complete = 0;
+  let toCheck = 0;
   if (listed.length > 0) {
     const counted = found.map((item) => ({ item, needs: countFridge(markFridge(item.recipe, listed)) }));
-    complete = counted.filter(({ needs }) => needs.missing === 0).length;
+    const nothingMissing = counted.filter(({ needs }) => needs.missing === 0);
+    complete = nothingMissing.length;
+    toCheck = nothingMissing.filter(({ needs }) => needs.doubtful > 0).length;
     found = counted.sort((a, b) => leastMissingFirst(a.needs, b.needs)).map(({ item }) => item);
   }
   const open = new Set([...savedCards.keys()].filter((key) => savedCards.get(key).card.querySelector("details").open));
   savedCards.clear();
   savedUi.list.replaceChildren(
-    ...found.map((item) => {
+    ...found.slice(0, portion).map((item) => {
       const key = recipeKey(item.recipe);
       const { card, update } = renderCard(key, item, { heading: "h3", collapsed: true });
       card.querySelector("details").open = open.has(key);
@@ -427,6 +435,8 @@ function renderSaved() {
       return card;
     }),
   );
+  savedUi.more.hidden = found.length <= portion;
+  savedUi.more.textContent = `Show more (${found.length - portion} left)`;
   savedUi.link.hidden = saved.length === 0;
   savedUi.link.textContent = `Saved recipes (${saved.length})`;
   savedUi.tools.hidden = saved.length === 0;
@@ -434,7 +444,7 @@ function renderSaved() {
   const lines = [];
   if (saved.length === 0) lines.push("Nothing saved yet. Recipes you save stay in this browser, also after you close the page.");
   else if (found.length === 0) lines.push(`No saved recipe matches "${query.trim()}".`);
-  else if (listed.length > 0) lines.push(`${complete} of ${count(found.length)} ${complete === 1 ? "has" : "have"} nothing missing. Only names are compared, not amounts.`);
+  else if (listed.length > 0) lines.push(`${complete} of ${count(found.length)} ${complete === 1 ? "has" : "have"} nothing missing${toCheck > 0 ? `, but in ${toCheck} of them there is something to check` : ""}. Only names are compared, not amounts.`);
   else if (savedUi.compare.checked) lines.push("Enter your ingredients at the top of the page to compare them.");
   if (unreadable > 0) lines.push(`Some stored data (${unreadable}) could not be read. It is left as it is.`);
   savedUi.hint.textContent = lines.join(" ");
@@ -442,7 +452,17 @@ function renderSaved() {
   renderImport();
 }
 
-savedUi.search.addEventListener("input", renderSaved);
+savedUi.search.addEventListener("input", () => {
+  portion = PORTION;
+  renderSaved();
+});
+
+savedUi.more.addEventListener("click", () => {
+  const next = savedCards.size;
+  portion += PORTION;
+  renderSaved();
+  savedUi.list.children[next].querySelector("summary").focus(); // go on reading where the list ended
+});
 
 const ingredientsField = form.elements.namedItem("ingredients");
 
