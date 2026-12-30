@@ -57,11 +57,27 @@
     <p id="saved-error" class="error" role="alert"></p>
     <div id="saved-tools" hidden>
       <label>Search by title or ingredient <input id="saved-search" type="search" autocomplete="off"></label>
-      <button id="export" type="button" class="secondary">Export all as text</button>
+      <label class="choice"><input id="saved-compare" type="checkbox" autocomplete="off"> Compare with the ingredients above, fewest missing first</label>
+    </div>
+    <div id="saved-files" class="actions">
+      <button id="backup" type="button" class="secondary needs-recipes">Download backup</button>
+      <button id="import-button" type="button" class="secondary">Import backup</button>
+      <button id="export" type="button" class="secondary needs-recipes">Export all as text</button>
+      <input id="import-file" type="file" accept=".json,application/json" aria-label="Backup file" hidden>
+    </div>
+    <div id="import" role="group" aria-labelledby="import-title" hidden>
+      <h3 id="import-title" tabindex="-1"></h3>
+      <ul id="import-text"></ul>
+      <div class="actions">
+        <button id="import-add" type="button"></button>
+        <button id="import-replace" type="button" class="secondary">Replace my recipes</button>
+        <button id="import-cancel" type="button" class="secondary">Cancel</button>
+      </div>
     </div>
     <p id="saved-hint" class="hint" role="status"></p>
     <p id="saved-diet" class="hint" hidden></p>
     <div id="saved-list"></div>
+    <button id="saved-more" type="button" class="secondary" hidden></button>
   </section>
 
   <section id="shopping" aria-labelledby="shopping-title" hidden>

@@ -1,4 +1,7 @@
+import { BACKUP_LIMITS, BackupError, backupText, importInto, readBackup, undoImport } from "/backup.js";
 import { dietNotice } from "/diet.js";
+import { countFridge, leastMissingFirst, markFridge } from "/fridge.js";
+import { splitIngredients } from "/ingredients.js";
 import { exportText, joinDiets, joinSaved, matches, readSaved, recheck, recipeKey, SAVED_KEY, updateSaved } from "/saved.js";
 import { canScale, MAX_SERVINGS, scaleNotice, scaleRecipe } from "/scale.js";
 import { formatItem, formatShoppingList, shoppingList } from "/shopping.js";
@@ -98,6 +101,12 @@ const chosen = new Map();
 /** The last answer and the recipes kept from before it. */
 let shownResults = [];
 let saved = [];
+let savedKeys = new Set();
+
+function setSaved(items) {
+  saved = items;
+  savedKeys = new Set(items.map((item) => recipeKey(item.recipe)));
+}
 
 const servingsOf = (key, recipe) => chosenServings.get(key) ?? recipe.servings;
 
@@ -116,7 +125,9 @@ const withKnown = (key, source) => (known.has(key) ? joinSaved(source, known.get
 
 function shownRecipe(key, source) {
   const { recipe, diets } = withKnown(key, source);
-  return recheck(scaleRecipe(recipe, servingsOf(key, recipe)), [...diets, currentDiet()]);
+  const listed = isSaved(key) ? comparedWith() : [];
+  const marked = listed.length > 0 ? markFridge(recipe, listed) : recipe;
+  return recheck(scaleRecipe(marked, servingsOf(key, recipe)), [...diets, currentDiet()]);
 }
 
 /** What to run when servings, the diet or the saved recipes change. The cards stay, so the focus does too. */
@@ -158,7 +169,7 @@ function renderChoice(key, source) {
 
 function setServings(key, servings) {
   chosenServings.set(key, servings);
-  if (saved.some((item) => recipeKey(item.recipe) === key)) {
+  if (isSaved(key)) {
     changeSaved((items) => items.map((item) => (recipeKey(item.recipe) === key ? { ...item, servings } : item)));
   }
   refresh();
@@ -212,9 +223,10 @@ function renderCard(key, source, { heading, collapsed = false }) {
 
   function update() {
     const recipe = shownRecipe(key, source);
-    const missing = recipe.ingredients.filter((i) => !i.inFridge).length;
+    const { missing, doubtful } = countFridge(recipe);
     meta.textContent =
       `About ${recipe.estimatedCookTimeMinutes} min, serves ${recipe.servings}, ${missing || "no"} missing ${missing === 1 ? "ingredient" : "ingredients"}` +
+      (doubtful > 0 ? `, ${doubtful} to check` : "") +
       (source.savedAt ? `, saved ${new Date(source.savedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "");
     warnings.replaceChildren(...(recipe.notes.length > 0 ? [renderNotes(recipe.notes)] : []));
     scaled.textContent = scaleNotice(source.recipe.servings, recipe.servings) ?? "";
@@ -231,6 +243,7 @@ function renderCard(key, source, { heading, collapsed = false }) {
 }
 
 function render(recipes, diet) {
+  for (const step of undoSteps) step.searched = true;
   const sources = new Map(recipes.map((recipe) => [recipeKey(recipe), { recipe, diets: diet ? [diet] : [] }]));
   for (const [key, source] of sources) {
     if (known.has(key)) learn(key, source);
@@ -267,24 +280,32 @@ const savedUi = {
   link: document.getElementById("saved-link"),
   hint: document.getElementById("saved-hint"),
   tools: document.getElementById("saved-tools"),
+  compare: document.getElementById("saved-compare"),
+  files: document.getElementById("saved-files"),
   search: document.getElementById("saved-search"),
   list: document.getElementById("saved-list"),
+  more: document.getElementById("saved-more"),
   diet: document.getElementById("saved-diet"),
   error: document.getElementById("saved-error"),
   undo: document.getElementById("undo"),
   undoText: document.getElementById("undo-text"),
 };
 let unreadable = 0;
-/** Deleted since the last undo or dismissal, so that deleting two quickly loses neither. */
-let deleted = [];
+/**
+ * What can be undone, the latest last. Deleting several in a row is one step, so that deleting two quickly loses
+ * neither. An import is a step of its own.
+ */
+let undoSteps = [];
 
-const isSaved = (key) => saved.some((item) => recipeKey(item.recipe) === key);
+const isSaved = (key) => savedKeys.has(key);
 
 function loadSaved() {
   try {
-    ({ items: saved, unreadable } = readSaved(localStorage));
+    const stored = readSaved(localStorage);
+    setSaved(stored.items);
+    unreadable = stored.unreadable;
   } catch {
-    saved = []; // blocked by the browser; saving says so
+    setSaved([]); // blocked by the browser; saving says so
   }
   for (const item of saved) {
     learn(recipeKey(item.recipe), item);
@@ -295,7 +316,7 @@ function loadSaved() {
 /** Returns false, and says so, when the browser refuses. */
 function changeSaved(change) {
   try {
-    saved = updateSaved(localStorage, change);
+    setSaved(updateSaved(localStorage, change));
     for (const item of saved) learn(recipeKey(item.recipe), item);
     savedUi.error.textContent = "";
     return true;
@@ -317,7 +338,12 @@ function add(key, { recipe, diets }) {
     return [current ? joinSaved(item, current) : item, ...items.filter((i) => i !== current)];
   };
   if (!changeSaved(save)) return;
-  deleted = deleted.filter((d) => recipeKey(d.item.recipe) !== key);
+  // Saved by hand now, so no undo may bring back or take away this recipe.
+  for (const step of undoSteps) {
+    step.removed = step.removed.filter((d) => recipeKey(d.item.recipe) !== key);
+    if (step.result) step.result.added = step.result.added.filter((i) => recipeKey(i.recipe) !== key);
+  }
+  undoSteps = undoSteps.filter((step) => step.result || step.removed.length > 0);
   renderSaved();
   refresh();
 }
@@ -325,55 +351,84 @@ function add(key, { recipe, diets }) {
 function remove(key) {
   const item = saved.find((i) => recipeKey(i.recipe) === key);
   if (!changeSaved((items) => items.filter((i) => recipeKey(i.recipe) !== key))) return;
-  const onList = chosen.has(key);
-  deleted.push({ item, onList });
+  if (!undoSteps.at(-1) || undoSteps.at(-1).result) undoSteps.push({ removed: [] });
+  undoSteps.at(-1).removed.push({ item, onList: chosen.has(key) });
   const inSaved = savedUi.list.contains(document.activeElement);
   renderSaved();
   refresh();
   if (inSaved) savedUi.heading.focus(); // the button is gone; Undo is the next stop
 }
 
+/** The recipes of an undone step, which may know diets they were not deleted with. */
+const latest = (item) => withKnown(recipeKey(item.recipe), item);
+
 document.getElementById("undo-button").addEventListener("click", () => {
-  const back = deleted;
-  const restore = (items) => {
-    const all = new Map(items.map((item) => [recipeKey(item.recipe), item]));
-    for (const { item } of back) {
-      const key = recipeKey(item.recipe);
-      const old = withKnown(key, item);
-      all.set(key, all.has(key) ? joinSaved(all.get(key), old) : old); // another tab may have saved it again
+  const step = undoSteps.at(-1);
+  const added = step.result?.added ?? [];
+  const kept = (step.result?.kept ?? []).map(({ before, after }) => ({ before: step.searched ? latest(before) : before, after }));
+  const removed = step.removed.map(({ item }) => latest(item));
+  // The diets of the wrong file go too, unless there was a search since: it may have asked for one of them.
+  const facts = new Map(known);
+  if (step.known && !step.searched) {
+    for (const [key, before] of step.known) {
+      if (before) known.set(key, before);
+      else known.delete(key);
     }
-    return [...all.values()].sort(newestFirst);
-  };
-  const newestFirst = (a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt);
-  if (!changeSaved(restore)) return;
-  deleted = [];
-  for (const { item, onList } of back) if (onList) chosen.set(recipeKey(item.recipe), item);
+  }
+  if (!changeSaved((items) => undoImport(items, { added, kept, removed }))) {
+    for (const [key, fact] of facts) known.set(key, fact);
+    return;
+  }
+  undoSteps.pop();
+  for (const { item, onList } of step.removed) if (onList) chosen.set(recipeKey(item.recipe), item);
   renderSaved();
   refresh();
   savedUi.heading.focus();
 });
 
 document.getElementById("undo-dismiss").addEventListener("click", () => {
-  deleted = [];
+  undoSteps = [];
   renderUndo();
   savedUi.heading.focus();
 });
 
-function renderUndo() {
-  savedUi.undo.hidden = deleted.length === 0;
-  savedUi.undoText.textContent =
-    deleted.length === 0 ? "" : deleted.length === 1 ? `Deleted "${deleted[0].item.recipe.title}".` : `Deleted ${deleted.length} recipes.`;
+const count = (n) => `${n} ${n === 1 ? "recipe" : "recipes"}`;
+
+function undoText({ result, removed }) {
+  if (!result) return removed.length === 1 ? `Deleted "${removed[0].item.recipe.title}".` : `Deleted ${count(removed.length)}.`;
+  const added = result.added.length;
+  if (removed.length > 0) return `Removed ${count(removed.length)}, added ${added}.`;
+  return added > 0 ? `Added ${count(added)}.` : "Updated your saved recipes.";
 }
+
+function renderUndo() {
+  savedUi.undo.hidden = undoSteps.length === 0;
+  savedUi.undoText.textContent = undoSteps.length === 0 ? "" : undoText(undoSteps.at(-1));
+}
+
+/** Cards are the slow part of a long list, so an imported collection is shown in portions. */
+const PORTION = 50;
+let portion = PORTION;
 
 function renderSaved() {
   // Deleted here or in another tab: no card is left to untick it on.
   for (const key of chosen.keys()) if (!shownResults.includes(key) && !isSaved(key)) chosen.delete(key);
   const query = savedUi.search.value;
-  const found = saved.filter((item) => matches(item, query));
+  let found = saved.filter((item) => matches(item, query));
+  const listed = comparedWith();
+  let complete = 0;
+  let toCheck = 0;
+  if (listed.length > 0) {
+    const counted = found.map((item) => ({ item, needs: countFridge(markFridge(item.recipe, listed)) }));
+    const nothingMissing = counted.filter(({ needs }) => needs.missing === 0);
+    complete = nothingMissing.length;
+    toCheck = nothingMissing.filter(({ needs }) => needs.doubtful > 0).length;
+    found = counted.sort((a, b) => leastMissingFirst(a.needs, b.needs)).map(({ item }) => item);
+  }
   const open = new Set([...savedCards.keys()].filter((key) => savedCards.get(key).card.querySelector("details").open));
   savedCards.clear();
   savedUi.list.replaceChildren(
-    ...found.map((item) => {
+    ...found.slice(0, portion).map((item) => {
       const key = recipeKey(item.recipe);
       const { card, update } = renderCard(key, item, { heading: "h3", collapsed: true });
       card.querySelector("details").open = open.has(key);
@@ -381,25 +436,159 @@ function renderSaved() {
       return card;
     }),
   );
+  savedUi.more.hidden = found.length <= portion;
+  savedUi.more.textContent = `Show more (${found.length - portion} left)`;
   savedUi.link.hidden = saved.length === 0;
   savedUi.link.textContent = `Saved recipes (${saved.length})`;
   savedUi.tools.hidden = saved.length === 0;
+  for (const button of savedUi.files.querySelectorAll(".needs-recipes")) button.hidden = saved.length === 0;
   const lines = [];
   if (saved.length === 0) lines.push("Nothing saved yet. Recipes you save stay in this browser, also after you close the page.");
   else if (found.length === 0) lines.push(`No saved recipe matches "${query.trim()}".`);
+  else if (listed.length > 0) lines.push(`${complete} of ${count(found.length)} ${complete === 1 ? "has" : "have"} nothing missing${toCheck > 0 ? `, but in ${toCheck} of them there is something to check` : ""}. Only names are compared, not amounts.`);
+  else if (savedUi.compare.checked) lines.push("Enter your ingredients at the top of the page to compare them.");
   if (unreadable > 0) lines.push(`Some stored data (${unreadable}) could not be read. It is left as it is.`);
   savedUi.hint.textContent = lines.join(" ");
   renderUndo();
+  renderImport();
 }
 
-savedUi.search.addEventListener("input", renderSaved);
+savedUi.search.addEventListener("input", () => {
+  portion = PORTION;
+  renderSaved();
+});
 
-document.getElementById("export").addEventListener("click", () => {
+savedUi.more.addEventListener("click", () => {
+  const next = savedCards.size;
+  portion += PORTION;
+  renderSaved();
+  savedUi.list.children[next].querySelector("summary").focus(); // go on reading where the list ended
+});
+
+const ingredientsField = form.elements.namedItem("ingredients");
+
+/** What saved recipes are compared with, or nothing if they keep the marks they were saved with. */
+function comparedWith() {
+  if (!savedUi.compare.checked) return [];
+  return splitIngredients(ingredientsField.value).map((name) => name.trim()).filter(Boolean);
+}
+
+function compareAgain() {
+  renderSaved();
+  refresh();
+}
+savedUi.compare.addEventListener("change", compareAgain);
+let typing;
+ingredientsField.addEventListener("input", () => {
+  clearTimeout(typing);
+  if (savedUi.compare.checked) typing = setTimeout(compareAgain, 200); // too slow for every key with a long list
+});
+
+// ---------- Files ----------
+
+function download(name, type, text) {
   const link = el("a");
-  link.href = URL.createObjectURL(new Blob([exportText(saved.map((item) => withKnown(recipeKey(item.recipe), item)), currentDiet())], { type: "text/plain;charset=utf-8" }));
-  link.download = "saved-recipes.txt";
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+document.getElementById("export").addEventListener("click", () =>
+  download("saved-recipes.txt", "text/plain;charset=utf-8", exportText(saved.map(latest), currentDiet())));
+
+document.getElementById("backup").addEventListener("click", () => {
+  const day = new Date().toLocaleDateString("sv-SE"); // 2026-12-30, in local time
+  download(`saved-recipes-${day}.json`, "application/json", backupText(saved.map(latest)));
+});
+
+const importUi = {
+  button: document.getElementById("import-button"),
+  file: document.getElementById("import-file"),
+  panel: document.getElementById("import"),
+  title: document.getElementById("import-title"),
+  text: document.getElementById("import-text"),
+  add: document.getElementById("import-add"),
+  replace: document.getElementById("import-replace"),
+};
+/** A file that was read and waits for a decision. */
+let pending;
+let latestFile;
+
+importUi.button.addEventListener("click", () => importUi.file.click());
+
+importUi.file.addEventListener("change", async () => {
+  const file = importUi.file.files[0];
+  importUi.file.value = ""; // so that choosing the same file again is a change
+  if (!file) return;
+  latestFile = file;
+  closeImport(); // the buttons belong to the file before
+  savedUi.error.textContent = "";
+  try {
+    if (file.size > BACKUP_LIMITS.bytes) throw new BackupError(`This file is too large. A backup can have up to ${BACKUP_LIMITS.bytes / 1e6} MB.`);
+    const text = await file.text().catch(() => { throw new BackupError("The browser could not read this file."); });
+    if (file !== latestFile) return; // another one was chosen meanwhile
+    const backup = readBackup(text);
+    if (backup.items.length === 0) {
+      throw new BackupError(backup.unreadable > 0 ? "None of the recipes in this backup can be read." : "There are no recipes in this backup.");
+    }
+    pending = { name: file.name, ...backup };
+  } catch (err) {
+    if (!(err instanceof BackupError)) throw err;
+    savedUi.error.textContent = `${file.name}: ${err.message} Nothing was changed.`;
+  }
+  renderImport();
+  if (pending) importUi.title.focus();
+});
+
+/** What the buttons would do now. Another tab may have changed the saved recipes since the file was chosen. */
+function renderImport() {
+  importUi.panel.hidden = !pending;
+  if (!pending) return;
+  const { items, repeated, unreadable } = pending;
+  const { added, kept, removed } = importInto(saved, items, true);
+  const updated = kept.filter(({ before, after }) => after.diets.length > before.diets.length || after.recipe.notes.length > before.recipe.notes.length).length;
+  const total = saved.length + added.length;
+  const tooMany = added.length > 0 && saved.length > 0 && total > BACKUP_LIMITS.total;
+  importUi.title.textContent = `Import ${pending.name}`;
+  importUi.text.replaceChildren(...[
+    `${count(items.length)} in the file: ${added.length} new, ${kept.length} already saved.`,
+    updated > 0 ? `${count(updated)} you already have will also get the diets and warnings from the file.` : "",
+    repeated > 0 ? `${count(repeated)} listed more than once will be added once.` : "",
+    unreadable > 0 ? `${count(unreadable)} could not be read and will be left out.` : "",
+    tooMany ? `They cannot be added: that would make ${total} recipes, more than ${BACKUP_LIMITS.total}.` : "",
+    removed.length > 0 ? `Replacing removes ${count(removed.length)} you have saved that ${removed.length === 1 ? "is" : "are"} not in the file.` : "",
+  ].filter(Boolean).map((line) => el("li", "", line)));
+  importUi.add.hidden = tooMany || (added.length === 0 && updated === 0);
+  importUi.add.textContent = added.length > 0 ? `Add ${count(added.length)}` : `Update ${count(updated)}`;
+  importUi.replace.hidden = removed.length === 0;
+}
+
+function closeImport() {
+  pending = undefined;
+  renderImport();
+}
+
+function runImport(replace) {
+  const { items } = pending;
+  const before = new Map([...items, ...saved].map((item) => recipeKey(item.recipe)).map((key) => [key, known.get(key)]));
+  let result;
+  // Worked out from what is stored at this moment, see updateSaved.
+  if (!changeSaved((current) => (result = importInto(current, items, replace)).items)) return;
+  for (const item of result.added) chosenServings.set(recipeKey(item.recipe), item.servings);
+  undoSteps.push({ result, known: before, removed: result.removed.map((item) => ({ item, onList: chosen.has(recipeKey(item.recipe)) })) });
+  pending = undefined;
+  savedUi.search.value = ""; // or the new recipes could be hidden
+  renderSaved();
+  refresh();
+  savedUi.heading.focus();
+}
+
+importUi.add.addEventListener("click", () => runImport(false));
+importUi.replace.addEventListener("click", () => runImport(true));
+document.getElementById("import-cancel").addEventListener("click", () => {
+  closeImport();
+  importUi.button.focus();
 });
 
 // Another tab saved or deleted something.
@@ -525,10 +714,9 @@ form.addEventListener("submit", async (e) => {
 
 recallDiet();
 loadSaved();
-renderSaved();
-refresh();
+compareAgain();
 
-window.addEventListener("pageshow", refresh); // a browser may put back what was typed
+window.addEventListener("pageshow", compareAgain); // a browser may put back what was typed
 
 fetch("/api/status")
   .then((res) => res.json())

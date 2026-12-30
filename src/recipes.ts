@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { checkRecipe, pickBest, type CheckedRecipe } from "./check.js";
+import { splitIngredients } from "./ingredients.js";
 import { createProvider, ProviderConfigError, ProviderError, type Provider } from "./providers/index.js";
 import type { JsonSchema } from "./providers/types.js";
 import { orAborted, TimeLimitError, withRetry, withTimeLimit, type RetryOptions } from "./retry.js";
@@ -77,13 +78,10 @@ export class RecipeError extends Error {
 
 // ---------- Validation ----------
 
+export { splitIngredients };
+
 // Every character is paid for, so inputs are capped well above what a real fridge needs.
 export const LIMITS = { ingredients: 50, textLength: 80, cookTimeMinutes: 1440, servings: 50 };
-
-/** Split typed text into ingredients; people separate them with commas, semicolons or new lines. */
-export function splitIngredients(text: string): string[] {
-  return text.split(/[,;\r\n]/);
-}
 
 /** Collapse whitespace and control characters, so a value cannot start a new line in the prompt. */
 function cleanText(value: string, label: string): string {

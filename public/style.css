@@ -40,20 +40,25 @@ article h3, #saved-list h4, #shopping h3 { margin: 0 0 8px; font-size: 16px; }
 .ing li.missing::before { content: "✗ "; color: var(--miss); }
 .ing li.missing { color: var(--miss); }
 label.choice { flex-direction: row; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px; font-size: 16px; color: var(--text); cursor: pointer; }
-.choice input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.choice input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--accent); }
 #shopping-hint { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
 #shopping-status { margin: 12px 0 0; color: var(--muted); }
 #shopping-status:empty { margin: 0; }
 .items { margin: 0 0 16px; padding-left: 20px; font-variant-numeric: tabular-nums; }
-.actions { display: flex; gap: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; }
 #saved-link { display: inline-block; margin: -12px 0 12px; padding: 8px 0; color: var(--accent); font-weight: 600; }
 #saved { margin: 32px 0 24px; }
 #saved > h2 { margin: 0 0 8px; font-size: 24px; line-height: 1.3; scroll-margin-top: 16px; }
 #saved > .hint { margin-bottom: 16px; }
 #diet-memory { margin: 0; }
 #diet-memory:empty, #saved > p:empty { display: none; }
-#saved-tools { display: flex; gap: 12px; align-items: end; margin-bottom: 12px; }
-#saved-tools label { flex: 1; }
+#saved-tools { margin-bottom: 8px; }
+#saved-tools .choice { margin-top: 4px; }
+#saved-files { margin-bottom: 16px; }
+#import { margin-bottom: 16px; padding: 16px 20px; border: 1px solid var(--field-border); border-radius: 10px; background: var(--card); }
+#import h3 { margin: 0 0 8px; font-size: 18px; line-height: 1.3; }
+#import ul { margin: 0 0 16px; padding-left: 20px; }
+#import button { padding: 10px 16px; }
 summary { min-height: 44px; padding: 10px 0; font-weight: 600; cursor: pointer; }
 .card-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
 .card-row > h3, .card-row > h4 { margin: 0 !important; }
@@ -69,10 +74,10 @@ button[aria-disabled="true"] { opacity: .45; cursor: default; }
 #undo button { flex: none; overflow-wrap: normal; background: transparent; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 #undo :focus-visible { outline-color: currentColor; outline-offset: -4px; }
 ol { margin: 0; padding-left: 24px; }
-@media (max-width: 560px) { form { grid-template-columns: 1fr; } #saved-tools { flex-direction: column; align-items: stretch; } }
+@media (max-width: 560px) { form { grid-template-columns: 1fr; } }
 @media print {
   :root { color-scheme: light; --bg: #fff; --card: #fff; --text: #000; --muted: #333; --accent: #000; --miss: #000; --notice: #fff; --on-notice: #000; }
-  form, #status, .card-actions, .stepper button, #saved-link, #saved-tools, #undo, .actions, #shopping-status { display: none !important; }
+  form, #status, .card-actions, .stepper button, #saved-link, #saved-tools, #import, #undo, .actions, #saved-more, #shopping-status { display: none !important; }
   .print-list main > :not(#shopping) { display: none; }
   .print-list #shopping { border: 0; padding: 0; }
 }

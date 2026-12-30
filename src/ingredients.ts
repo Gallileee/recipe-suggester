@@ -1,5 +1,10 @@
 // Comparing ingredient names. Also served to the page, so nothing here may depend on Node.
 
+/** Split typed text into ingredients; people separate them with commas, semicolons or new lines. */
+export function splitIngredients(text: string): string[] {
+  return text.split(/[,;\r\n]/);
+}
+
 function singular(word: string): string {
   if (word === "leaves") return "leaf";
   return word

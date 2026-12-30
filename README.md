@@ -38,6 +38,10 @@ ignored. The page, the CLI and every recipe title say so. Demo mode only runs wh
   [Other servings](#other-servings).
 - **Saved recipes:** keep recipes in your browser, search them, delete with undo, export as text. Allergy warnings
   stay, and new ones are added when you change the diet. See [Saved recipes](#saved-recipes).
+- **Backup and import:** move saved recipes to another browser as a file, with a preview before anything changes and
+  undo after. See [Backup and import](#backup-and-import).
+- **What can I cook now:** compare saved recipes with today's ingredients, without asking the AI again. See
+  [Saved recipes and today's fridge](#saved-recipes-and-todays-fridge).
 - **Error handling:** input validation, friendly messages for a missing/invalid API key, refusals and cut-off responses.
 - **Multiple providers:** Claude, OpenAI or Gemini, picked automatically from the key you set. See [Choosing the AI provider](#choosing-the-ai-provider).
 - **Retries:** transient API failures (429 rate limit, 5xx / 529 overloaded, timeouts, network errors and
@@ -144,7 +148,7 @@ npm run test:e2e      # the page in a real browser; needs Node 20+
 ```
 
 The tests cover input validation, prompt building, retries, waiting and cancelling, schema validation of answers, provider
-selection, scaling, saved recipes, how each provider's errors are mapped, the web server's endpoints (including the attacks below) and the
+selection, scaling, saved recipes, backup files, how each provider's errors are mapped, the web server's endpoints (including the attacks below) and the
 CLI. Providers are fakes, so no API key or network is needed, and the browser tests fail if the page contacts any
 other address. They use Microsoft Edge on your computer and Chromium in CI. CI runs the typecheck, build and tests on
 Node 18, 22 and 24, and the browser tests on Node 22.
@@ -212,7 +216,7 @@ The code is in [src/scale.ts](src/scale.ts).
 
 **Save recipe** keeps a recipe in this browser (`localStorage`), with the servings you chose. Nothing is sent to the
 server, and there is no sync between browsers. You can search by title and ingredient, and download all of them as one
-text file. The file is for reading and printing; it cannot be imported.
+text file for reading and printing. To move them to another browser, use a [backup](#backup-and-import).
 
 Saving must not make an allergy warning disappear, so:
 
@@ -225,6 +229,40 @@ Saving must not make an allergy warning disappear, so:
 
 This is the same check as for new answers, with the same limits: see [How answers are checked](#how-answers-are-checked).
 Saved data that cannot be read is reported and left alone. The code is in [src/saved.ts](src/saved.ts).
+
+### Backup and import
+
+**Download backup** saves your recipes as a JSON file with their diets, warnings and servings. **Import backup** reads
+it in this or another browser. The file never leaves your computer.
+
+- Choosing a file changes nothing yet. The page first says how many recipes are new, already saved, repeated or
+  unreadable, then you add them or replace the ones you have.
+- A recipe you already have is not doubled. It keeps its servings and gets the diets and warnings of both copies, also
+  when you replace, so an import cannot remove an allergy warning from it.
+- **Undo** puts everything back. An imported recipe that was changed or saved again by hand since then stays. If you
+  have searched since the import, recipes you already had keep the diets they have now, because the search may have
+  asked for one of them.
+- A damaged file, another app's file, one from a newer version or one over 20 MB is refused with
+  the reason. Single entries that cannot be read are left out and counted.
+- Adding stops at 1000 recipes in total. Restoring into an empty browser and replacing have no such limit.
+- The dietary restriction in the form is not part of a backup, so somebody else's file cannot change yours. In a new
+  browser, enter it again.
+- A backup is not encrypted or signed. Whoever edits the file can remove warnings from it; the diets that are still in
+  it are checked again.
+
+The code is in [src/backup.ts](src/backup.ts).
+
+### Saved recipes and today's fridge
+
+A saved recipe remembers what you were missing when you saved it. Tick **Compare with the ingredients above** to mark it
+against the ingredients in the form instead and put the recipes that need the least first. The shopping list follows.
+Nothing is sent, and what is stored does not change.
+
+![Saved recipes compared with the ingredients in the form](docs/screenshots/saved-compare-1440.png)
+
+Only the same name counts as having it. A similar one, like "rice" for "cooked rice", is marked to check. Synonyms are
+not recognised, amounts are not compared, and salt or oil count as missing unless you list them. The code is in
+[src/fridge.ts](src/fridge.ts).
 
 ## Web server security
 
@@ -346,6 +384,8 @@ src/check.ts             compares each recipe with the request
 src/shopping.ts          shopping list, shared by the CLI and the page
 src/scale.ts             amounts for another number of servings
 src/saved.ts             saved recipes: storage, search, checking again, export
+src/backup.ts            backup file: reading, importing, undo
+src/fridge.ts            saved recipes against today's ingredients
 src/format.ts            a recipe as text
 src/diet.ts              list of obvious diet conflicts
 src/ingredients.ts       comparing ingredient names
