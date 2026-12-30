@@ -60,7 +60,7 @@ export function joinDiets(stored: string, own: string): string {
 const isText = (value: unknown): value is string => typeof value === "string";
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
-function isSaved(value: unknown): value is SavedRecipe {
+export function isSaved(value: unknown): value is SavedRecipe {
   if (!isObject(value) || !isObject(value.recipe)) return false;
   const { recipe, diets, servings, savedAt } = value;
   const { title, steps, notes, ingredients } = recipe;
