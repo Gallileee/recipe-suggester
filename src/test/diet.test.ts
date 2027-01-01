@@ -107,3 +107,14 @@ test("what cannot be checked is named", () => {
   assert.deepEqual(uncheckedDiets("vegan"), []);
   assert.deepEqual(uncheckedDiets(""), []);
 });
+
+test("a plural does not hide a conflict, and never lifts a warning", () => {
+  all("egg-free", "quiches");
+  all("gluten-free", "brioches", "cookies");
+  all("dairy-free", "ganaches");
+  all("fish-free", "roes");
+  all("shellfish allergy", "octopuses");
+  all("vegetarian", "geese");
+  all("vegetarian", "Parmesan veggies"); // vegetables, not "veggie parmesan"
+  assert.deepEqual(dietWarnings("gluten-free", { ...plain, title: "Cookies" }), ['The title mentions "cookie", so it may not be gluten-free.']);
+});

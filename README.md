@@ -192,7 +192,7 @@ In the page, tick recipes and the list below them updates; **Copy** and **Print*
 stay when you search again. In the CLI, add
 `--shopping-list` (with `--json` the output becomes `{ "recipes": [...], "shoppingList": { "buy": [...], "check": [...] } }`).
 
-- Names are merged when they are the same apart from plurals, case and words like "large" or "grated". "Rice" and
+- Names are merged when they are the same apart from plurals ("cookies", "loaves"), case and words like "large" or "grated". "Rice" and
   "brown rice" stay two lines.
 - Amounts are added only within one kind of unit: g and kg, oz and lb, ml and l, tsp and tbsp, or the same countable
   thing (pieces, cloves, cans, cups). An amount that is not fully understood is never added: `500 ml + 1 cup`,
