@@ -5,9 +5,25 @@ export function splitIngredients(text: string): string[] {
   return text.split(/[,;\r\n]/);
 }
 
+/**
+ * Words whose plural only adds an "s", although it looks like "berries", "tomatoes" or "peaches". "Veggie" is left out on
+ * purpose: "veggies" are vegetables, while the diet check reads "veggie" as "without meat".
+ */
+const ONLY_ADD_S = new Set([
+  "brie", "brownie", "cookie", "hoagie", "krispie", "pie", "potpie", "smoothie", "sweetie", "toastie", "weenie",
+  "aloe", "roe", "sloe",
+  "brioche", "ceviche", "ganache", "quiche",
+  "bouillabaisse", "mousse", "wrasse",
+  "glaze", "maize",
+]);
+
+/** The result is only for comparing: "asparagus" becomes "asparagu", every time. */
 function singular(word: string): string {
-  if (word === "leaves") return "leaf";
+  if (word === "geese") return "goose";
+  if (word.endsWith("s") && ONLY_ADD_S.has(word.slice(0, -1))) return word.slice(0, -1);
   return word
+    .replace(/(lea|loa|hal|cal)ves$/, "$1f")
+    .replace(/([^aeo]u)ses$/, "$1") // octopuses
     .replace(/ies$/, "y")
     .replace(/oes$/, "o")
     .replace(/(ch|sh|x|ss|z)es$/, "$1")

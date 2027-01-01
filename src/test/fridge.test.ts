@@ -36,3 +36,9 @@ test("the recipe that misses least comes first, then the one with fewer doubts",
   const counts = [{ missing: 2, doubtful: 0 }, { missing: 0, doubtful: 3 }, { missing: 0, doubtful: 1 }];
   assert.deepEqual(counts.sort(leastMissingFirst), [{ missing: 0, doubtful: 1 }, { missing: 0, doubtful: 3 }, { missing: 2, doubtful: 0 }]);
 });
+
+test("one cookie at home is the cookies in the recipe, and cookie dough is only similar", () => {
+  const baked = { ...recipe, ingredients: ["cookies", "brie", "cherry pies", "cookie dough"].map((name) => ({ name, quantity: "1", inFridge: false })) };
+  const marks = markFridge(baked, ["Cookie", "berries", "cherry pie"]).ingredients.map(({ inFridge, doubtful }) => (doubtful ? "check" : inFridge));
+  assert.deepEqual(marks, [true, false, true, "check"]);
+});

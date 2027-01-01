@@ -97,7 +97,7 @@ const GLUTEN = food(
     "emmer, triticale, barley, malt, rye, seitan, semolina, durum, matzo, tempura, breaded, beer, ale, lager, soy sauce, soya sauce, shoyu, gluten, roux, pie crust, roti, chapati, bucatini, pappardelle, scone, digestive",
   {
     maybe:
-      "oat, oatmeal, granola, muesli, tortilla, cake, cookie, cookies, biscuit, cracker, gnocchi, dumpling, pancake, waffle, muffin, batter, soba, teriyaki, hoisin, gravy, stock cube, stuffing",
+      "oat, oatmeal, granola, muesli, tortilla, cake, cookie, biscuit, cracker, gnocchi, dumpling, pancake, waffle, muffin, batter, soba, teriyaki, hoisin, gravy, stock cube, stuffing",
     except:
       `(?:${FLOUR_PLANTS}) (?:flour )?(?:flour|pasta|noodle|spaghetti|macaroni|penne|fusilli|vermicelli|cracker|tortilla|cake)|spaghetti squash|tortilla chip|buckwheat|(?:root|ginger) beer`,
     without: "gluten free",
